@@ -1,0 +1,98 @@
+{
+  "name": "relational-schema-drawer",
+  "productName": "Relational Schema Drawer",
+  "version": "1.1.0",
+  "description": "Draw relation diagrams, relational schemas and foreign key tables while learning database design.",
+  "main": "electron/main.js",
+  "author": "visavv",
+  "license": "MIT",
+  "homepage": "https://github.com/visavv/relational-schema-drawer",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "smoke": "electron . --smoke",
+    "fonts": "node scripts/copy-fonts.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
+    "dist": "electron-builder --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never",
+    "dist:linux": "electron-builder --linux --publish never"
+  },
+  "build": {
+    "appId": "io.github.visavv.relational-schema-drawer",
+    "productName": "Relational Schema Drawer",
+    "artifactName": "Relational-Schema-Drawer-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "electron/**",
+      "web/**",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Relational-Schema-Drawer-${version}-win-x64-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "Relational-Schema-Drawer-${version}-win-x64-portable.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.education",
+      "identity": null
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Education",
+      "maintainer": "visavv <visavv@users.noreply.github.com>",
+      "synopsis": "Relation diagrams, relational schemas and foreign key tables"
+    }
+  },
+  "devDependencies": {
+    "@fontsource/cabin": "^5.3.0",
+    "@fontsource/oswald": "^5.3.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "playwright": "^1.65.2"
+  }
+}

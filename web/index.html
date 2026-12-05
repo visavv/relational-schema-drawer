@@ -1,0 +1,1241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Relational Schema Drawer</title>
+<style>
+@font-face{font-family:Oswald;font-weight:600;font-display:swap;src:url(fonts/oswald-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:Oswald;font-weight:700;font-display:swap;src:url(fonts/oswald-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:Cabin;font-weight:400;font-display:swap;src:url(fonts/cabin-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:Cabin;font-weight:400;font-style:italic;font-display:swap;src:url(fonts/cabin-latin-400-italic.woff2) format("woff2")}
+@font-face{font-family:Cabin;font-weight:600;font-display:swap;src:url(fonts/cabin-latin-600-normal.woff2) format("woff2")}
+/* VOICE everyday study tool, calm and exact
+   IDEA a lecture slide come alive: orange-headed tables with cyan rows, thin lines with 0..* and 1 at the ends, on an endless Excalidraw-style board
+   PICTURE the live, full-screen board of the student's own tables, joined from foreign-key row to primary-key row
+   COLOUR warm grey sheet, brown ink, slide orange #f8b526, slide cyan #b4e1e3, blue only for selection, red only for the M:N cross
+   TYPE Oswald (slide titles) + Cabin (Gill Sans stand-in)
+   LAYOUT board fills the window; floating toolbar on top, editor overlay on the left, schemas and key table in a bottom drawer; phone: both become bottom sheets */
+:root{color-scheme:light dark;--bg:light-dark(#f3f2ef,#16110a);--sheet:light-dark(#faf9f6,#1d170e);--ink:light-dark(#21160a,#f1e9dc);--mute:light-dark(#6b5d4b,#b7a993);--edge:light-dark(#d9d3c8,#3a2f20);--card:light-dark(#ffffff,#211a10);--or:#f8b526;--ord:#b8860b;--sel:light-dark(#1d5fb8,#7fb0ff);--bad:light-dark(#b3261e,#ff8a80);--brown:#2b1a05;--top:72px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--sheet);color:var(--ink);font:16px/1.5 Cabin,"Gill Sans","Segoe UI",sans-serif;overflow:hidden}
+[hidden]{display:none!important}
+h2{font:600 20px/1.2 Oswald,Impact,sans-serif;margin:0;letter-spacing:.01em}
+h3{font:600 17px/1.2 Cabin,sans-serif;margin:16px 0 6px}
+#dia{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:var(--sheet);user-select:none;-webkit-user-select:none}
+#dia.grab{cursor:grabbing}
+#dia text{font-family:Cabin,"Gill Sans","Segoe UI",sans-serif}
+#dia .tb{cursor:move}
+#dia .h{cursor:crosshair}
+#dia .h .v{opacity:0}
+#dia .tb:hover .h .v,#dia .tb.sel .h .v{opacity:1}
+#dia .ml,#dia .add,#dia .ln,#dia .cut{cursor:pointer}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:4px;box-shadow:0 3px 16px rgb(0 0 0 / .14)}
+.top{position:fixed;z-index:5;top:10px;left:12px;right:12px;display:flex;gap:10px;align-items:flex-start;pointer-events:none}
+.top>*{pointer-events:auto}
+.brand{font:700 19px/1 Oswald,Impact,sans-serif;text-transform:uppercase;letter-spacing:.01em;background:var(--brown);color:#fff;padding:14px 14px 10px;border-radius:10px;border-bottom:4px solid var(--or);white-space:nowrap}
+.tool{display:flex;flex-wrap:wrap;gap:4px;padding:5px;align-items:center;margin:0 auto}
+.tool button{min-height:40px;padding:0 11px}
+.tool .ic{min-width:40px;padding:0}
+.sm{display:none}
+.sep{width:1px;align-self:stretch;background:var(--edge);margin:6px 3px}
+.tg[aria-pressed=true]{background:color-mix(in srgb,var(--or) 32%,transparent);border-color:var(--ord)}
+.badge{display:inline-grid;place-items:center;min-width:20px;height:20px;border-radius:2px;background:var(--bad);color:#fff;font-size:12px;margin-left:6px;padding:0 5px}
+.badge:empty{display:none}
+.ov{position:fixed;z-index:4}
+#left{left:12px;top:var(--top);bottom:12px;width:var(--lw,460px);min-width:300px;max-width:calc(100vw - 200px);resize:horizontal;overflow:hidden;display:flex;flex-direction:column;padding:12px}
+#pText,#pEdit{flex:1 1 auto;overflow:auto;display:flex;flex-direction:column}
+#pEdit{display:block}
+#left textarea{flex:1 1 auto;min-height:150px;white-space:pre;overflow:auto;font-size:14px;line-height:28px;padding:8px 10px;background-image:repeating-linear-gradient(to bottom,transparent 0 27px,var(--edge) 27px 28px);background-position:0 8px;background-attachment:local}
+#left .foot{flex:none;max-height:32%;overflow:auto}
+#bot{left:calc(var(--lw,460px) + 24px);right:12px;bottom:12px;max-height:42vh;overflow:auto;padding:12px 16px}
+body.noleft #bot{left:12px}
+.dcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:24px}
+.dhead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.dhead .row{margin:0}
+.dhead button{padding:0 10px;font-size:14px}
+.pop{position:fixed;z-index:7;right:12px;top:var(--top);padding:14px;width:min(360px,calc(100% - 24px));max-height:calc(100% - var(--top) - 12px);overflow:auto}
+.phead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.toast{position:fixed;z-index:8;left:50%;transform:translateX(-50%);top:calc(var(--top) + 6px);padding:8px 14px;font-size:14px;max-width:calc(100% - 24px);margin:0}
+.toast:empty{display:none}
+textarea{width:100%;font:15px/1.6 ui-monospace,Consolas,monospace;color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:4px;padding:10px;resize:none}
+input,select{font:16px Cabin,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--edge);border-radius:4px;min-height:40px;padding:0 10px}
+textarea:focus,button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--or);outline-offset:1px}
+button{font:600 15px Cabin,sans-serif;min-height:40px;padding:0 14px;border-radius:4px;border:1px solid var(--ord);background:var(--or);color:#21160a;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--edge)}
+button.danger{background:transparent;color:var(--bad);border-color:var(--bad)}
+button:disabled{opacity:.4;cursor:default}
+button:not(:disabled):hover{filter:brightness(1.06)}button:not(:disabled):active{transform:translateY(1px)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.help{font-size:14px;color:var(--mute);margin:8px 0 0}
+.help code,.syn code{background:color-mix(in srgb,var(--or) 22%,transparent);padding:1px 5px;border-radius:3px;color:var(--ink);font-size:13px}
+.syn{font-size:14px;color:var(--mute);margin:10px 0 0;padding:0;list-style:none}
+.syn li{margin:5px 0}
+.tabs{display:flex;gap:4px;border-bottom:2px solid var(--edge);margin:-4px 0 12px;flex:none}
+.tabs button{background:transparent;border:0;border-bottom:3px solid transparent;border-radius:0;color:var(--mute);margin-bottom:-2px;padding:0 12px}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--or)}
+.zv{min-width:58px}
+.opts{display:grid;gap:10px;font-size:13px;color:var(--mute)}
+.opts label{display:grid;gap:2px}
+.opts select{width:100%}
+.stat{font-size:14px;color:var(--mute);margin:8px 0 0}
+.warn{margin:6px 0 0;padding:0;list-style:none;font-size:14px}
+.warn li{padding:6px 10px;border-left:4px solid var(--bad);background:color-mix(in srgb,var(--bad) 9%,transparent);margin-top:6px}
+.warn li.info{border-left-color:var(--ord);background:color-mix(in srgb,var(--or) 14%,transparent)}
+.fld{display:grid;gap:4px;font-size:14px;color:var(--mute);font-weight:600}
+.crow{display:grid;grid-template-columns:minmax(0,1fr) repeat(5,auto);gap:4px;padding:6px 0;border-bottom:1px solid var(--edge);align-items:center}
+.crow .cn{width:100%}
+.crow .ic{min-width:36px}
+.ctl{display:contents}
+.chip{position:relative;display:inline-grid;place-items:center;min-width:44px;min-height:40px;padding:0 8px;border:1px solid var(--edge);border-radius:4px;font-size:14px;font-weight:600;cursor:pointer;color:var(--mute)}
+.chip:has(input:focus-visible){outline:3px solid var(--or);outline-offset:1px}
+.chip input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;min-height:0;cursor:pointer}
+.chip:has(input:checked){background:var(--or);border-color:var(--ord);color:#21160a}
+.ic{min-width:40px;padding:0}
+.fkrow{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 8px;align-items:center;font-size:14px;color:var(--mute);border-left:3px solid var(--or);padding:2px 0 2px 10px;margin-top:2px}
+.fkrow select{width:100%}
+.mm{display:flex;gap:4px;align-items:center}
+.mm select{flex:1 1 0}
+.rrow{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:6px 0;border-bottom:1px solid var(--edge);font-size:15px}
+.rrow input{flex:1 1 120px}
+#pHelp{width:min(440px,calc(100% - 24px))}
+.gl{margin:0;font-size:14px}.gl dt{font-weight:700;margin-top:10px}.gl dd{margin:2px 0 0;color:var(--mute)}.gh{margin-top:16px}
+.blist{list-style:none;margin:12px 0 0;padding:0;max-height:40vh;overflow:auto;border-top:1px solid var(--edge)}
+.blist button{width:100%;display:flex;justify-content:space-between;gap:8px;text-align:left;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--edge);border-radius:0;font-weight:600}
+.blist button[aria-current=true]{background:color-mix(in srgb,var(--or) 22%,transparent);box-shadow:inset 3px 0 var(--or)}
+.blist small{color:var(--mute);font-weight:400}
+.xgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.ck{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px;color:var(--mute)}.ck input{min-height:0;width:18px;height:18px;accent-color:var(--ord)}
+.ned{position:fixed;z-index:6;display:block;width:auto;min-width:180px;background:var(--card);border:1px dashed var(--sel);border-radius:2px;padding:2px 4px;font-family:Cabin,"Gill Sans","Segoe UI",sans-serif;overflow:hidden;white-space:pre;resize:none}
+#dia .nt{cursor:move}
+.offs{opacity:.6;margin-top:10px}.offs h3{margin:6px 0}.offn{border-left:3px solid var(--edge);padding-left:8px}
+.schema p{margin:0 0 6px;font-size:16px;white-space:nowrap}
+#schema{overflow-x:auto}
+.pk{text-decoration:underline;text-underline-offset:3px}
+.fk{font-style:italic}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 10px}
+thead th{background:var(--or);color:#21160a;font-weight:600}
+tbody tr:nth-child(odd) td{background:color-mix(in srgb,var(--or) 16%,var(--card))}
+tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--or) 7%,var(--card))}
+@media(max-width:760px){
+.brand{display:none}
+.top{left:6px;right:6px;top:6px}
+.tool{justify-content:center;gap:3px;padding:4px}
+.tool button{padding:0 8px;min-height:38px;font-size:14px}
+.tool .ic{min-width:36px}
+#bOut,#bZ,#bIn,.lg{display:none}
+.sm{display:inline}
+#bArr,#bFit{min-width:36px;padding:0}
+.tool{gap:2px}
+.tool button{padding:0 7px}
+.sep{display:none}
+#left,#bot{left:0;right:0;bottom:0;top:auto;width:auto;border-radius:4px 4px 0 0;border-bottom:0}
+#left{height:64vh;resize:none;max-width:none;min-width:0}
+#bot{max-height:64vh}
+body.noleft #bot{left:0}
+.dcols{grid-template-columns:minmax(0,1fr)}
+table{font-size:13px}th,td{padding:6px 4px}
+}
+</style>
+</head>
+<body>
+<svg id="dia" role="img" aria-label="Table diagram">
+  <defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1.3" fill="var(--edge)"/></pattern></defs>
+  <rect width="100%" height="100%" fill="url(#dots)"/>
+  <g id="world"><g id="content"></g><path id="ghost" fill="none" stroke="var(--sel)" stroke-width="2" stroke-dasharray="6 4" d=""/></g>
+</svg>
+
+<div class="top" id="top">
+  <div class="tool card" role="toolbar" aria-label="Tools">
+    <button class="ghost tg" id="tLeft" aria-pressed="true">Editor<span class="badge" id="wb"></span></button>
+    <span class="sep"></span>
+    <button id="bAdd">+ Table</button>
+    <button class="ghost" id="bTxt" title="Free text (or double-tap the background)">+ Text</button>
+    <button class="ghost" id="bArr" aria-label="Arrange"><span class="lg">Arrange</span><span class="sm" aria-hidden="true">▦</span></button>
+    <button class="ghost" id="bFit" aria-label="Fit to view"><span class="lg">Fit</span><span class="sm" aria-hidden="true">⤢</span></button>
+    <span class="sep"></span>
+    <button class="ghost ic" id="bOut" aria-label="Zoom out">−</button>
+    <button class="ghost zv" id="bZ" aria-label="Zoom 100%">100%</button>
+    <button class="ghost ic" id="bIn" aria-label="Zoom in">+</button>
+    <span class="sep"></span>
+    <button class="ghost ic" id="bUndo" aria-label="Undo" title="Undo (Ctrl+Z)">↶</button>
+    <button class="ghost ic" id="bRedo" aria-label="Redo" title="Redo (Ctrl+Y)">↷</button>
+    <span class="sep"></span>
+    <button class="ghost tg" id="tBot" aria-pressed="true">Schemas</button>
+    <button class="ghost tg" id="tBrd" aria-pressed="false">Boards</button>
+    <button class="ghost tg" id="tExp" aria-pressed="false">Export</button>
+    <button class="ghost tg" id="tOpt" aria-pressed="false">Style</button>
+    <button class="ghost tg ic" id="tHelp" aria-pressed="false" aria-label="Concepts and help">?</button>
+  </div>
+</div>
+
+<aside id="left" class="card ov" aria-label="Editor">
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabText" aria-selected="true" aria-controls="pText">Write</button>
+    <button role="tab" id="tabEdit" aria-selected="false" aria-controls="pEdit">Edit table</button>
+  </div>
+  <div id="pText" role="tabpanel">
+    <textarea id="src" wrap="off" spellcheck="false" aria-label="Relational schemas, one table per line"></textarea>
+    <ul class="syn">
+      <li><code>Table (_PrimaryKey_, Column, *ForeignKey*)</code></li>
+      <li><code>_*OrderNo*_</code> both primary and foreign key</li>
+      <li><code>*Code* -&gt; Table</code> or <code>-&gt; Table.Column</code> sets the target yourself</li>
+      <li><code>*CustomerNo* [1..*:1]</code> line-end counts: referencing : referenced</li>
+      <li><code>Child 0..* -- 0..* Hobby : Has -&gt;</code> concept relationship without keys</li>
+      <li><code>~ Table (...)</code> disabled: faded starting point</li>
+      <li><code>Department</code> name only = concept box · <code># note</code></li>
+    </ul>
+    <div class="row">
+      <select id="ex" aria-label="Load example">
+        <option value="">Load example…</option>
+        <option value="shop">Web shop: tables</option>
+        <option value="shopc">Web shop: concepts</option>
+        <option value="pairs">Relationships between concepts</option>
+        <option value="cine">Cinema (black style)</option>
+      </select>
+      <button class="ghost" id="clear">Clear</button>
+    </div>
+  </div>
+  <div id="pEdit" role="tabpanel" hidden><div id="insp"></div></div>
+  <div class="foot"><p class="stat" id="stat"></p><ul class="warn" id="warn"></ul></div>
+</aside>
+
+<section id="bot" class="card ov" aria-label="Relational schemas and foreign key table">
+  <div class="dcols">
+    <div class="schema">
+      <div class="dhead"><h2>Relational schemas</h2><div class="row"><button id="cpRich">Copy formatted</button><button class="ghost" id="cpTxt">As text</button></div></div>
+      <div id="schema"></div>
+    </div>
+    <div>
+      <div class="dhead"><h2>Foreign key table</h2><div class="row"><button id="cpTab">Copy table</button><button class="ghost" id="cpImg">Diagram as image</button><button class="ghost" id="cpEx">To Excalidraw</button></div></div>
+      <div class="scroll"><table id="fkt"><thead><tr><th>Referencing table</th><th>Referencing column</th><th>Referenced table</th><th>Referenced column</th></tr></thead><tbody></tbody></table></div>
+    </div>
+  </div>
+</section>
+
+<div id="pOpt" class="card pop" hidden>
+  <div class="phead"><h2>Style</h2><button class="ghost ic" data-close="pOpt" aria-label="Close">×</button></div>
+  <div class="opts">
+    <label>Tables<select id="oSty"><option value="orange">Orange and cyan</option><option value="library">Black and grey</option></select></label>
+    <label>Line ends<select id="oMk"><option value="uml">0..* and 1</option><option value="crow">Crow's foot</option></select></label>
+    <label>Lines<select id="oLn"><option value="suora">Straight</option><option value="kulma">Right-angled</option></select></label>
+  </div>
+</div>
+
+<div id="pHelp" class="card pop" hidden>
+  <div class="phead"><h2>Concepts</h2><button class="ghost ic" data-close="pHelp" aria-label="Close">×</button></div>
+  <dl class="gl">
+    <dt>Primary key</dt>
+    <dd>A column, or a combination of columns, that identifies every row of a table: the same value cannot repeat and it cannot be empty. For example <span class="pk">CustomerNo</span> in the Customer table. Marked by <b>underlining</b>. In the diagram: an underlined row.</dd>
+    <dt>Foreign key</dt>
+    <dd>A column whose value is a primary key value of another table. It links the row to a row in that table. For example <span class="fk">CustomerNo</span> in the Order table refers to the primary key CustomerNo of the Customer table. Marked in <b>italics</b>. In the diagram: an italic row with a line leaving it.</dd>
+    <dt>Relational schema</dt>
+    <dd>A table written on one line: its name, then its columns in brackets. For example Order (<span class="pk">OrderNo</span>, Date, <span class="fk">CustomerNo</span>). On this page: the Write box on the left and Relational schemas at the bottom.</dd>
+    <dt>Relation diagram</dt>
+    <dd>The same database as a picture: tables as boxes and lines from each foreign key to its primary key, with counts at the ends (1, 0..*). An EER diagram in MySQL Workbench is the same idea. On this page: the board behind everything.</dd>
+    <dt>Foreign key table</dt>
+    <dd>A list of every foreign key: which table and column refers to which table and column. Columns: Referencing table, Referencing column, Referenced table, Referenced column. On this page: the Foreign key table at the bottom, which fills itself in.</dd>
+    <dt>0..* and 1</dt>
+    <dd>How many rows there can be at the other end. Order 0..* — 1 Customer: a customer can have many orders, an order has exactly one customer. A many-to-many relationship (0..* at both ends) is resolved with a junction table.</dd>
+  </dl>
+  <h2 class="gh">How to use</h2>
+  <ul class="syn">
+    <li>Drag a table to move it.</li>
+    <li>Drag an empty spot to pan. On a phone, pinch with two fingers to zoom.</li>
+    <li>Ctrl + mouse wheel zooms.</li>
+    <li>Drag from a row's blue dot to another table: the row becomes a foreign key. Dragging from a primary key adds a foreign key with the same name to the target table.</li>
+    <li>Drag from the title's dot to another table: a concept relationship without keys.</li>
+    <li>Tap 0..* or 1 to change the count.</li>
+    <li>Tap a line, then Cut: the relationship is removed (the foreign key becomes a normal column). Delete also works.</li>
+    <li>Several tables: Ctrl or Shift + tap, Ctrl + drag on the background, or Ctrl + A. Ctrl + C and Ctrl + V duplicate them; the originals with the same names stay as a faded starting point (Disabled).</li>
+    <li>+ Text or double-tap the background: your own free text. Double-tap a text to edit it, drag to move it. Empty text is removed.</li>
+    <li>Tap a table to edit it in the Editor. Delete removes the selected table, Ctrl+Z undoes.</li>
+  </ul>
+</div>
+
+
+<div id="pBrd" class="card pop" hidden>
+  <div class="phead"><h2>Boards</h2><button class="ghost ic" data-close="pBrd" aria-label="Close">×</button></div>
+  <label class="fld">This board's name<input id="bName" autocomplete="off"></label>
+  <ul class="blist" id="bList"></ul>
+  <div class="row"><button id="bNew">+ New board</button><button class="ghost" id="bDup">Duplicate</button><button class="danger" id="bDel">Delete</button></div>
+  <p class="help">Boards are saved in this browser. To move them to another device, use Export → Backup.</p>
+</div>
+
+<div id="pExp" class="card pop" hidden>
+  <div class="phead"><h2>Export as file</h2><button class="ghost ic" data-close="pExp" aria-label="Close">×</button></div>
+  <div class="xgrid">
+    <button class="ghost" data-dl="png">Image .png</button>
+    <button class="ghost" data-dl="svg">Image .svg</button>
+    <button class="ghost" data-dl="md">Schemas and table .md</button>
+    <button class="ghost" data-dl="json">Backup .json</button>
+  </div>
+  <label class="ck"><input type="checkbox" id="xNotes"> Include your own texts in the image</label>
+  <p class="help" id="xMsg"></p>
+  <h3>Import</h3>
+  <label class="fld">A backup (.json) opens as new boards<input type="file" id="xImp" accept=".json,application/json"></label>
+</div>
+
+<textarea id="ned" class="ned" hidden spellcheck="false" aria-label="Your text"></textarea>
+<p class="toast card" id="toast" aria-live="polite"></p>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const low = s => String(s).trim().toLowerCase();
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const MULTS = ['1', '0..1', '0..*', '1..*'];
+const DEF = ['0..*', '1'];
+const isMany = m => { if (!m) return false; const u = String(m).split('..').pop().trim(); return u === '*' || /^[nm]$/i.test(u) || +u > 1; };
+const HEAD = 38, ROW = 30;
+const STY = {
+  orange: {hdr: '#f8b526', hInk: '#21160a', row: ['#b4e1e3', '#b4e1e3'], rInk: '#21160a', edge: '#c8962a', hl: '#ffd98a', line: null, lw: 1.3},
+  library: {hdr: '#000000', hInk: '#ffffff', row: ['#c9c9c9', '#e6e6e6'], rInk: '#000000', edge: '#ffffff', hl: '#ffc9c9', line: '#e00000', lw: 2}
+};
+STY.kurssi = STY.orange;
+const FONT = 'Cabin, "Gill Sans", "Segoe UI", sans-serif';
+const EX = {
+  shop: {style: 'orange', text: 'Customer (_CustomerNo_, Name, Email)\nOrder (_OrderNo_, Date, *CustomerNo*)\nOrderLine (_*OrderNo*_, _*ProductNo*_, Quantity)\nProduct (_ProductNo_, Name, Price)', pos: [[40, 60], [380, 60], [720, 60], [1060, 60]]},
+  shopc: {style: 'orange', text: 'Customer 1 -- 0..* Order : Places ->\nOrder 0..* -- 1..* Product : Contains ->', pos: [[40, 80], [360, 80], [680, 80]]},
+  pairs: {style: 'orange', layout: 'pairs', text: 'Student 0..* -- 1 School : Attends ->\nBook 0..* -- 1 Bookshelf : Is on ->\nWheel 2 -- 0..1 Bicycle : <- Has\nStudent 0..* -- 0..* Course : Takes ->'},
+  cine: {style: 'library', text: 'Theater (_TheaterID_, Name, City)\nHall (_HallID_, Seats, *TheaterID*)\nScreening (_ScreeningID_, Starts, *HallID*, *MovieID*)\nMovie (_MovieID_, Title, Length)', pos: [[40, 40], [340, 40], [640, 40], [940, 40]]}
+};
+
+const src = $('src'), svg = $('dia'), world = $('world'), content = $('content'), ghost = $('ghost');
+let M = {tables: [], rels: [], notes: []}, links = [], warns = [], pw = [];
+let nid = 1; const newId = () => 't' + (nid++);
+let msel = new Set(), clip = null;
+let view = {x: 20, y: 20, k: 1}, sel = null, selL = null, selN = null, editN = null, posMem = {}, BN = [], boards = [], cur = null;
+const opt = {style: 'orange', mark: 'uml', line: 'suora', left: null, bot: null};
+const isPhone = () => matchMedia('(max-width:760px)').matches;
+const byId = id => M.tables.find(t => t.id === id);
+const byName = (n, off) => M.tables.find(t => !!t.off === !!off && low(t.name) === low(n));
+const kk = t => (t.off ? '~' : '') + low(t.name);
+const same = (a, b) => !!a.off === !!b.off;
+
+/* ---------- text <-> model ---------- */
+function parseAttr(raw) {
+  let a = raw.trim(), pk = false, fk = false, to = '', toCol = '', m = null, x;
+  if ((x = a.match(/\[\s*([^\]:]*?)\s*:\s*([^\]]*?)\s*\]\s*$/))) { m = [x[1] || DEF[0], x[2] || DEF[1]]; a = a.slice(0, x.index).trim(); }
+  if ((x = a.match(/\s*(?:->|→)\s*(.+)$/))) {
+    const t = x[1].trim(), d = t.lastIndexOf('.');
+    to = d > 0 ? t.slice(0, d).trim() : t; toCol = d > 0 ? t.slice(d + 1).trim() : '';
+    fk = true; a = a.slice(0, x.index).trim();
+  }
+  for (let k = 0; k < 2; k++) {
+    if (/\s+PK$/i.test(a)) { pk = true; a = a.replace(/\s+PK$/i, ''); }
+    if (/\s+FK$/i.test(a)) { fk = true; a = a.replace(/\s+FK$/i, ''); }
+  }
+  for (let k = 0; k < 3; k++) {
+    if ((x = a.match(/^_(.+)_$/))) { pk = true; a = x[1]; }
+    else if ((x = a.match(/^\*(.+)\*$/))) { fk = true; a = x[1]; }
+  }
+  return {name: a.trim(), pk, fk, to, toCol, m};
+}
+const REL = /^(.+?)(?:\s+([0-9.*NMnm]+))?\s+--\s+(?:([0-9.*NMnm]+)\s+)?(.+?)(?:\s+:\s*(.*))?$/;
+function parseText(text) {
+  const tables = [], relsRaw = [], notes = [], w = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    let line = raw.trim(), m, off = false;
+    if (!line) return;
+    if (/^(#|\/\/)/.test(line)) { notes.push(line); return; }
+    if (line[0] === '~') { off = true; line = line.slice(1).trim(); if (!line) return; }
+    if ((m = line.match(/^([^()]+?)\s*\((.*)\)\s*$/))) {
+      tables.push({name: m[1].trim(), off, cols: m[2].split(',').map(s => s.trim()).filter(Boolean).map(parseAttr).filter(c => c.name)});
+      return;
+    }
+    if (/\s--\s/.test(line) && (m = line.match(REL))) { relsRaw.push({off, a: m[1].trim(), ma: m[2] || '', mb: m[3] || '', b: m[4].trim(), label: (m[5] || '').trim()}); return; }
+    if (/^[\p{L}\p{N}_ .()-]+$/u.test(line)) { tables.push({name: line, off, cols: []}); return; }
+    w.push(`Line ${i + 1}: format not recognised. Table: Name (column, column) · relationship: A 0..* -- 1 B`);
+  });
+  relsRaw.forEach(r => [r.a, r.b].forEach(n => { if (!tables.some(t => !!t.off === r.off && low(t.name) === low(n))) tables.push({name: n, off: r.off, cols: []}); }));
+  return {tables, relsRaw, notes, w};
+}
+function applyParsed(p) {
+  pw = p.w; M.notes = p.notes;
+  const oldList = M.tables, old = new Map(oldList.map(t => [kk(t), t])), names = new Set(p.tables.map(kk)), used = new Set();
+  M.tables = p.tables.map((pt, i) => {
+    let o = old.get(kk(pt)), q = posMem[kk(pt)];
+    if (!o && !q && oldList[i] && !names.has(kk(oldList[i])) && !used.has(oldList[i].id)) o = q = oldList[i]; // renamed in place
+    const id = o && !used.has(o.id) ? o.id : newId(); used.add(id);
+    return {id, name: pt.name, off: !!pt.off, cols: pt.cols, x: q ? q.x : null, y: q ? q.y : null};
+  });
+  M.rels = p.relsRaw.map(r => ({a: (byName(r.a, r.off) || {}).id, b: (byName(r.b, r.off) || {}).id, ma: r.ma, mb: r.mb, label: r.label})).filter(r => r.a && r.b);
+  sizeAll();
+  const fresh = M.tables.filter(t => t.x == null);
+  if (fresh.length) fresh.length === M.tables.length ? autoLayout() : placeNew(fresh);
+  if (sel && !byId(sel)) sel = null;
+  msel = new Set([...msel].filter(byId));
+}
+function autoTarget(t, c) {
+  const cands = M.tables.filter(o => o !== t && same(o, t) && o.cols.some(b => b.pk && low(b.name) === low(c.name)));
+  return cands.find(o => o.cols.filter(b => b.pk).length === 1) || cands[0] || null;
+}
+function attrTxt(t, c) {
+  let s = c.pk && c.fk ? `_*${c.name}*_` : c.pk ? `_${c.name}_` : c.fk ? `*${c.name}*` : c.name;
+  if (c.fk && c.to) {
+    const a = autoTarget(t, c), many = M.tables.filter(o => o !== t && same(o, t) && o.cols.some(b => b.pk && low(b.name) === low(c.name))).length > 1;
+    if (c.toCol || many || !a || low(a.name) !== low(c.to)) s +=` -> ${c.to}${c.toCol ? '.' + c.toCol : ''}`; }
+  if (c.fk && c.m && (c.m[0] !== DEF[0] || c.m[1] !== DEF[1])) s += ` [${c.m[0]}:${c.m[1]}]`;
+  return s;
+}
+function serialize() {
+  const nm = id => (byId(id) || {}).name || '?';
+  return [...M.notes,
+    ...M.tables.filter(t => t.cols.length || !M.rels.some(r => r.a === t.id || r.b === t.id)).map(t => (t.off ? '~ ' : '') + (t.cols.length ? `${t.name} (${t.cols.filter(c => c.name.trim()).map(c => attrTxt(t, c)).join(', ')})` : t.name)),
+    ...M.rels.map(r => `${byId(r.a)?.off ? '~ ' : ''}${nm(r.a)}${r.ma ? ' ' + r.ma : ''} -- ${r.mb ? r.mb + ' ' : ''}${nm(r.b)}${r.label ? ' : ' + r.label : ''}`)].join('\n');
+}
+function derive() {
+  links = []; warns = pw.map(w => ({w}));
+  const seen = new Set();
+  M.tables.forEach(t => {
+    if (seen.has(kk(t))) warns.push({w: `Table ${t.name} appears twice.`});
+    seen.add(kk(t));
+    if (!t.off && t.cols.length && !t.cols.some(c => c.pk)) warns.push({w: `Table ${t.name} has no primary key.`});
+  });
+  M.tables.forEach(t => t.cols.forEach((c, i) => {
+    if (!c.fk) return;
+    const W = w => { if (!t.off) warns.push({w}); };
+    let to = c.to ? byName(c.to, t.off) : null;
+    if (c.to && !to) { W(`${t.name}.${c.name}: no table called ${c.to}.`); return; }
+    if (!to) to = autoTarget(t, c);
+    if (!to) { W(`${t.name}.${c.name}: no other table has ${c.name} as its primary key. Set the target: ${c.name} -> Table`); return; }
+    let ti = c.toCol ? to.cols.findIndex(b => low(b.name) === low(c.toCol)) : to.cols.findIndex(b => b.pk && low(b.name) === low(c.name));
+    if (c.toCol && ti < 0) W(`${t.name}.${c.name}: table ${to.name} has no column ${c.toCol}.`);
+    if (ti < 0 && !c.toCol) ti = to.cols.findIndex(b => b.pk);
+    if (ti >= 0 && !to.cols[ti].pk) W(`${t.name}.${c.name} refers to ${to.name}.${to.cols[ti].name}, which is not a primary key.`);
+    links.push({from: t, fi: i, to, ti, col: c, m: c.m || DEF, off: !!t.off});
+  }));
+  M.rels.forEach(r => { if (!byId(r.a).off && isMany(r.ma) && isMany(r.mb)) warns.push({info: true, w: `${byId(r.a).name} – ${byId(r.b).name} is many-to-many (M:N), marked with a red cross. In the relational model it is resolved with a junction table.`}); });
+}
+
+/* ---------- geometry ---------- */
+const mctx = document.createElement('canvas').getContext('2d');
+const tw = (s, f) => { mctx.font = f; return mctx.measureText(s).width; };
+function size(t) {
+  const w = Math.max(t.cols.length ? 150 : 130, tw(t.name, `600 17px ${FONT}`) + 44, ...t.cols.map(c => tw(c.name, `${c.fk ? 'italic ' : ''}400 15px ${FONT}`) + 52));
+  t.w = Math.ceil(w / 2) * 2; t.h = HEAD + t.cols.length * ROW;
+}
+const sizeAll = () => M.tables.forEach(size);
+const remember = t => { posMem[kk(t)] = {x: t.x, y: t.y}; };
+function order() {
+  const nb = t => [...links.filter(l => l.from === t || l.to === t).map(l => l.from === t ? l.to : l.from),
+    ...M.rels.filter(r => r.a === t.id || r.b === t.id).map(r => byId(r.a === t.id ? r.b : r.a))];
+  const out = [], done = new Set();
+  M.tables.forEach(st => {
+    if (done.has(st)) return;
+    const comp = [st]; done.add(st);
+    for (let i = 0; i < comp.length; i++) nb(comp[i]).forEach(n => { if (n && !done.has(n)) { done.add(n); comp.push(n); } });
+    let cur = comp.slice().sort((a, b) => nb(a).length - nb(b).length)[0];
+    const placed = new Set();
+    while (cur) { out.push(cur); placed.add(cur); cur = nb(cur).find(n => n && !placed.has(n)) || comp.find(c => !placed.has(c)); }
+  });
+  return out;
+}
+function autoLayout() {
+  sizeAll(); derive();
+  const ts = order(), n = ts.length; if (!n) return;
+  const per = svg.clientWidth && svg.clientWidth < 600 ? Math.min(n, 2) : Math.max(1, Math.min(n, Math.ceil(Math.sqrt(n * 1.5))));
+  const colW = Math.max(...ts.map(t => t.w)) + 100;
+  let y = 40;
+  for (let r = 0; r * per < n; r++) {
+    const row = ts.slice(r * per, r * per + per);
+    row.forEach((t, c) => { t.x = 40 + c * colW; t.y = y; remember(t); });
+    y += Math.max(...row.map(t => t.h)) + 80;
+  }
+}
+function placeNew(list) {
+  const placed = M.tables.filter(t => t.x != null);
+  let right = Math.max(...placed.map(t => t.x + t.w)), top = Math.min(...placed.map(t => t.y));
+  list.forEach(t => { t.x = right + 90; t.y = top; right += t.w + 90; remember(t); });
+}
+function sides(a, b) {
+  if (a.x + a.w + 14 < b.x) return [1, -1];
+  if (b.x + b.w + 14 < a.x) return [-1, 1];
+  return Math.abs(a.x - b.x) < Math.abs(a.x + a.w - b.x - b.w) ? [-1, -1] : [1, 1];
+}
+function edgeBox(a, b, m, key, label, hl, cross) {
+  const ca = [a.x + a.w / 2, a.y + a.h / 2], cb = [b.x + b.w / 2, b.y + b.h / 2];
+  const clip = (t, c, o) => { const dx = o[0] - c[0], dy = o[1] - c[1], k = Math.min(dx ? t.w / 2 / Math.abs(dx) : 1e9, dy ? t.h / 2 / Math.abs(dy) : 1e9); return [+(c[0] + dx * k).toFixed(1), +(c[1] + dy * k).toFixed(1)]; };
+  const p1 = clip(a, ca, cb), p2 = clip(b, cb, ca), L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) || 1, u1 = [(p2[0] - p1[0]) / L, (p2[1] - p1[1]) / L];
+  return {key, pts: [p1, p2], d: `M${p1} L${p2}`, mid: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], label, hl, cross, ends: [{box: 1, p: p1, u: u1, m: m[0], key: key + ':0'}, {box: 1, p: p2, u: [-u1[0], -u1[1]], m: m[1], key: key + ':1'}]};
+}
+function rounded(P, r = 10) {
+  let d = `M${P[0]}`;
+  for (let i = 1; i < P.length - 1; i++) {
+    const a = P[i - 1], b = P[i], c = P[i + 1];
+    const l1 = Math.hypot(b[0] - a[0], b[1] - a[1]), l2 = Math.hypot(c[0] - b[0], c[1] - b[1]), rr = Math.min(r, l1 / 2, l2 / 2);
+    if (rr < 1) { d += ` L${b}`; continue; }
+    d += ` L${b[0] + (a[0] - b[0]) / l1 * rr},${b[1] + (a[1] - b[1]) / l1 * rr} Q${b} ${b[0] + (c[0] - b[0]) / l2 * rr},${b[1] + (c[1] - b[1]) / l2 * rr}`;
+  }
+  return d + ` L${P[P.length - 1]}`;
+}
+function edge(a, y1, b, y2, m, key, label, hl, cross) {
+  const [s1, s2] = sides(a, b);
+  const p1 = [s1 > 0 ? a.x + a.w : a.x, y1], p2 = [s2 > 0 ? b.x + b.w : b.x, y2];
+  let pts, d, u1, u2;
+  if (s1 === s2) {
+    const X = (s1 > 0 ? Math.max(p1[0], p2[0]) : Math.min(p1[0], p2[0])) + s1 * 40;
+    pts = [p1, [X, p1[1]], [X, p2[1]], p2];
+    d = opt.line === 'kulma' ? rounded(pts) : `M${p1} C${X},${p1[1]} ${X},${p2[1]} ${p2}`;
+    u1 = [s1, 0]; u2 = [s2, 0];
+  } else if (opt.line === 'kulma') {
+    const mx = (p1[0] + p2[0]) / 2;
+    pts = [p1, [mx, p1[1]], [mx, p2[1]], p2]; d = rounded(pts); u1 = [s1, 0]; u2 = [s2, 0];
+  } else {
+    pts = [p1, p2]; d = `M${p1} L${p2}`;
+    const L = Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) || 1;
+    u1 = [(p2[0] - p1[0]) / L, (p2[1] - p1[1]) / L]; u2 = [-u1[0], -u1[1]];
+  }
+  const mid = pts.length === 2 ? [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2] : [(pts[1][0] + pts[2][0]) / 2, (pts[1][1] + pts[2][1]) / 2];
+  return {key, pts, d, mid, label, hl, cross, ends: [{p: p1, u: u1, m: m[0], key: key + ':0'}, {p: p2, u: u2, m: m[1], key: key + ':1'}]};
+}
+function geom() {
+  const E = [];
+  links.forEach((l, k) => {
+    const a = l.from, b = l.to;
+    E.push(edge(a, a.y + HEAD + l.fi * ROW + ROW / 2, b, l.ti >= 0 ? b.y + HEAD + l.ti * ROW + ROW / 2 : b.y + HEAD / 2, l.m, 'L' + k, '', sel && (a.id === sel || b.id === sel), false));
+  });
+  M.rels.forEach((r, k) => {
+    const a = byId(r.a), b = byId(r.b); if (!a || !b) return;
+    E.push((opt.line === 'kulma' ? edge.bind(null, a, a.y + HEAD / 2, b, b.y + HEAD / 2) : edgeBox.bind(null, a, b))([r.ma, r.mb], 'R' + k, r.label, sel && (a.id === sel || b.id === sel), isMany(r.ma) && isMany(r.mb)));
+  });
+  E.forEach(e => { const k = +e.key.slice(1); e.off = e.key[0] === 'L' ? !!links[k]?.off : !!byId(M.rels[k]?.a)?.off; });
+  return E;
+}
+const NF = 16, NL = 22;
+function nsz(n) { const ls = n.t.split('\n'); return {ls, w: Math.max(40, ...ls.map(l => tw(l, `400 ${NF}px ${FONT}`))), h: ls.length * NL}; }
+function noteSvg(n, P, exp) {
+  const {ls, w, h} = nsz(n), sl = !exp && n.id === selN;
+  return `<g class="nt" data-n="${n.id}"><rect x="${n.x - 6}" y="${n.y - 4}" width="${w + 12}" height="${h + 8}" fill="transparent" stroke="${sl ? P.sel : 'none'}" stroke-dasharray="5 4"/><text font-size="${NF}" fill="${P.ink}" paint-order="stroke" stroke="${P.bg}" stroke-width="5" stroke-linejoin="round">${ls.map((l, i) => `<tspan x="${n.x}" y="${n.y + 16 + i * NL}">${esc(l) || ' '}</tspan>`).join('')}</text></g>`;
+}
+function bbox(E) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); };
+  M.tables.forEach(t => { add(t.x, t.y); add(t.x + t.w, t.y + t.h); });
+  if (!E || E.notes !== false) BN.forEach(n => { const z = nsz(n); add(n.x - 6, n.y - 4); add(n.x + z.w + 6, n.y + z.h + 4); });
+  (E || geom()).forEach(e => e.pts.forEach(p => { add(p[0] - 30, p[1] - 24); add(p[0] + 30, p[1] + 24); }));
+  return {x: x0, y: y0, w: x1 - x0, h: y1 - y0};
+}
+
+/* ---------- drawing ---------- */
+function labelAt(en) {
+  const u = en.u;
+  if (en.box && Math.abs(u[1]) >= 0.2) {
+    let n = [-u[1], u[0]];
+    if (Math.abs(u[1]) >= 0.6 ? n[0] < 0 : n[1] > 0) n = [-n[0], -n[1]];
+    return {x: en.p[0] + u[0] * 20 + n[0] * 11, y: en.p[1] + u[1] * 20 + n[1] * 11 + 5, anchor: n[0] >= -0.2 ? 'start' : 'end'};
+  }
+  const x = en.p[0] + u[0] * 17, horiz = Math.abs(u[1]) < 0.2;
+  return {x, y: en.p[1] + (en.ly ?? (horiz || u[1] > 0 ? -8 : 19)), anchor: u[0] >= 0 ? 'start' : 'end'};
+}
+function crowEnd(en, c, bg) {
+  const {p, u} = en, n = [-u[1], u[0]], at = d => [p[0] + u[0] * d, p[1] + u[1] * d];
+  const L = (a, b) => `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`;
+  const bar = d => { const q = at(d); return L([q[0] + n[0] * 7, q[1] + n[1] * 7], [q[0] - n[0] * 7, q[1] - n[1] * 7]); };
+  const many = isMany(en.m), lo = en.m.split('..')[0];
+  let s = many ? (q => L(q, [p[0] + n[0] * 8, p[1] + n[1] * 8]) + L(q, [p[0] - n[0] * 8, p[1] - n[1] * 8]) + L(q, p))(at(14)) : bar(6);
+  if (lo === '0') { const q = at(many ? 21 : 16); s += `<circle cx="${q[0]}" cy="${q[1]}" r="4.5" fill="${bg}"/>`; }
+  else s += bar(many ? 20 : 12);
+  return `<g stroke="${c}" stroke-width="1.5" fill="none">${s}</g>`;
+}
+function tableSvg(t, S, P, hl, exp) {
+  const cx = t.x + t.w / 2, sl = !exp && (t.id === sel || msel.has(t.id));
+  let s = `<g class="tb${sl ? ' sel' : ''}" data-id="${t.id}"${t.off ? ' opacity="0.42"' : ''}>`;
+  s += `<rect x="${t.x}" y="${t.y}" width="${t.w}" height="${HEAD}" rx="${t.cols.length ? 0 : 6}" fill="${S.hdr}" stroke="${S.edge}"/>`;
+  s += `<text x="${cx}" y="${t.y + HEAD / 2 + 6}" text-anchor="middle" font-size="17" font-weight="600" fill="${S.hInk}">${esc(t.name)}</text>`;
+  t.cols.forEach((c, i) => {
+    const y = t.y + HEAD + i * ROW;
+    s += `<rect x="${t.x}" y="${y}" width="${t.w}" height="${ROW}" fill="${hl.has(t.id + ':' + i) ? S.hl : S.row[i % 2]}" stroke="${S.edge}"/>`;
+    s += `<text x="${cx}" y="${y + ROW / 2 + 5}" text-anchor="middle" font-size="15" fill="${S.rInk}"${c.fk ? ' font-style="italic"' : ''}>${esc(c.name)}</text>`;
+    if (c.pk) { const w = tw(c.name, `${c.fk ? 'italic ' : ''}400 15px ${FONT}`); s += `<line x1="${cx - w / 2}" x2="${cx + w / 2}" y1="${y + ROW / 2 + 8}" y2="${y + ROW / 2 + 8}" stroke="${S.rInk}" stroke-width="1.2"/>`; }
+  });
+  if (!exp) {
+    if (sl) s += `<rect x="${t.x - 4}" y="${t.y - 4}" width="${t.w + 8}" height="${t.h + 8}" rx="5" fill="none" stroke="${P.sel}" stroke-width="2"/>`;
+    [t.y + HEAD / 2, ...t.cols.map((c, i) => t.y + HEAD + i * ROW + ROW / 2)].forEach((y, j) => {
+      [t.x, t.x + t.w].forEach((hx, side) => { s += `<g class="h" data-id="${t.id}" data-i="${j - 1}" data-s="${side ? 1 : -1}"><circle cx="${hx}" cy="${y}" r="13" fill="transparent"/><circle class="v" cx="${hx}" cy="${y}" r="5.5" fill="${P.sel}" stroke="#fff" stroke-width="1.5"/></g>`; });
+    });
+    if (t.id === sel && !msel.size) s += `<g class="add" data-id="${t.id}"><rect x="${t.x}" y="${t.y + t.h + 8}" width="96" height="28" rx="3" fill="${P.sel}"/><text x="${t.x + 48}" y="${t.y + t.h + 27}" text-anchor="middle" font-size="14" font-weight="600" fill="#fff">+ column</text></g>`;
+  }
+  return s + '</g>';
+}
+function markup(P, exp) {
+  const S = STY[opt.style], lc = S.line || P.ink, E = geom(), hl = new Set();
+  if (sel && !exp) links.forEach(l => { if (l.from.id === sel || l.to.id === sel) { hl.add(l.from.id + ':' + l.fi); hl.add(l.to.id + ':' + l.ti); } });
+  let s = '';
+  if (!exp) E.forEach(e => { if (e.key === selL) e.hl = true; });
+  E.forEach(e => { const h = e.hl && !exp; s += `<path d="${e.d}" fill="none" stroke="${h ? P.sel : lc}" stroke-width="${h ? S.lw + 1 : S.lw}"${e.off ? ' opacity="0.35"' : ''}/>`; if (!exp) s += `<path class="ln" data-k="${e.key}" d="${e.d}" fill="none" stroke="transparent" stroke-width="16"/>`; });
+  M.tables.forEach(t => { s += tableSvg(t, S, P, hl, exp); });
+  const ts = `paint-order="stroke" stroke="${P.bg}" stroke-width="4" stroke-linejoin="round"`, spot = new Map(), placedL = [];
+  E.forEach(e => {
+    const c = e.hl && !exp ? P.sel : lc;
+    e.ends.forEach(en => {
+      if (!en.m) return;
+      const sk = Math.round(en.p[0]) + ',' + Math.round(en.p[1]) + ',' + Math.sign(en.u[0]), taken = spot.get(sk) || new Set(); spot.set(sk, taken);
+      const pref = Math.abs(en.u[1]) < 0.2 || en.u[1] > 0 ? -8 : 19;
+      en.ly = [pref, pref < 0 ? 19 : -8, -26, 37, -44].find(v => !taken.has(v)) ?? pref; taken.add(en.ly);
+      if (opt.mark === 'crow' && MULTS.includes(en.m)) {
+        s += `<g class="ml" data-k="${en.key}"${e.off ? ' opacity="0.4"' : ''}><circle cx="${en.p[0] + en.u[0] * 12}" cy="${en.p[1] + en.u[1] * 12}" r="16" fill="transparent"/>${crowEnd(en, c, P.bg)}</g>`;
+      } else {
+        const w = en.m.length * 8 + 10, clash = L => placedL.some(q => q.anchor === L.anchor && Math.abs(q.x - L.x) < 34 && Math.abs(q.y - L.y) < 15);
+        let L = labelAt(en);
+        if (!en.box && clash(L)) { const ly0 = en.ly; for (const v of [ly0 < 0 ? 19 : -8, -26, 37, -44]) { en.ly = v; const L2 = labelAt(en); if (!clash(L2)) { L = L2; break; } } }
+        placedL.push(L);
+        s += `<g class="ml" data-k="${en.key}"${e.off ? ' opacity="0.4"' : ''}><rect x="${L.anchor === 'start' ? L.x - 2 : L.x - w + 2}" y="${L.y - 17}" width="${w}" height="24" fill="transparent"/><text x="${L.x}" y="${L.y}" text-anchor="${L.anchor}" font-size="15" fill="${P.ink}" ${ts}>${esc(en.m)}</text></g>`;
+      }
+    });
+    if (e.cross) s += `<g${e.off ? ' opacity="0.4"' : ''} transform="translate(${e.mid}) rotate(45)"><rect x="-17" y="-6" width="34" height="12" fill="#e00000" stroke="#7a0000"/><rect x="-6" y="-17" width="12" height="34" fill="#e00000" stroke="#7a0000"/><rect x="-5.4" y="-5.4" width="10.8" height="10.8" fill="#e00000"/></g>`;
+    if (e.label) s += `<text${e.off ? ' opacity="0.4"' : ''} x="${e.mid[0]}" y="${e.mid[1] + (e.cross ? 34 : 20)}" text-anchor="middle" font-size="14" fill="${P.ink}" ${ts}>${esc(e.label)}</text>`;
+  });
+  const se = !exp && selL && E.find(e => e.key === selL);
+  BN.forEach(n => { if (n.id !== editN && (!exp || exp.notes)) s += noteSvg(n, P, exp); });
+  if (se) s += `<g class="cut" data-k="${se.key}"><rect x="${se.mid[0] - 52}" y="${se.mid[1] - 44}" width="104" height="30" rx="3" fill="#b3261e"/><text x="${se.mid[0]}" y="${se.mid[1] - 24}" text-anchor="middle" font-size="14" font-weight="600" fill="#fff">✕ Cut</text></g>`;
+  return s;
+}
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.appendChild(probe);
+const cv = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
+const pal = () => ({ink: cv('--ink'), bg: cv('--sheet'), sel: cv('--sel'), bad: cv('--bad')});
+function renderBoard() { content.innerHTML = markup(pal(), false); }
+function applyView() {
+  world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+  $('dots').setAttribute('patternTransform', `translate(${view.x},${view.y}) scale(${view.k})`);
+  $('bZ').textContent = Math.round(view.k * 100) + '%';
+}
+function area() {
+  const W = svg.clientWidth, H = svg.clientHeight, sh = id => { const e = $(id); return e.hidden ? 0 : e.offsetHeight; };
+  let l = 12, t = $('top').getBoundingClientRect().bottom + 8, b = 12;
+  if (isPhone()) b = Math.max(sh('left'), sh('bot')) + 8;
+  else { if (opt.left) l = $('left').offsetWidth + 24; if (opt.bot) b = sh('bot') + 24; }
+  if (W - l - 12 < 160) l = 12;
+  if (H - t - b < 160) { t = 8; b = 8; }
+  return {x: l, y: t, w: W - l - 12, h: H - t - b};
+}
+function fit() {
+  const A = area();
+  if (!M.tables.length || !A.w) { view = {x: A.x + 20, y: A.y + 20, k: 1}; applyView(); return; }
+  const b = bbox(), k = clamp(Math.min(A.w / b.w, A.h / b.h), 0.15, 1.25);
+  view = {k, x: A.x + (A.w - b.w * k) / 2 - b.x * k, y: A.y + (A.h - b.h * k) / 2 - b.y * k}; applyView();
+}
+function zoomAt(p, f) {
+  const k2 = clamp(view.k * f, 0.25, 2.5);
+  view.x = p[0] - (p[0] - view.x) * (k2 / view.k); view.y = p[1] - (p[1] - view.y) * (k2 / view.k); view.k = k2; applyView();
+}
+
+/* ---------- outputs ---------- */
+const attrHtml = c => { let h = esc(c.name); if (c.fk) h = `<i class="fk">${h}</i>`; if (c.pk) h = `<u class="pk">${h}</u>`; return h; };
+const relTables = () => M.tables.filter(t => !t.off && t.cols.length);
+const onLinks = () => links.filter(l => !l.off);
+function renderOutputs() {
+  const rt = relTables();
+  const sch = t => `<p>${esc(t.name)} (${t.cols.filter(c => c.name.trim()).map(attrHtml).join(', ')})</p>`, offT = M.tables.filter(t => t.off && t.cols.length);
+  $('schema').innerHTML = (rt.length ? rt.map(sch).join('') : '<p class="help">No tables with columns yet.</p>') + (offT.length ? `<div class="offs"><h3>Starting point (disabled)</h3>${offT.map(sch).join('')}</div>` : '');
+  $('fkt').tBodies[0].innerHTML = onLinks().length
+    ? onLinks().map(l => `<tr><td>${esc(l.from.name)}</td><td>${esc(l.col.name)}</td><td>${esc(l.to.name)}</td><td>${l.ti >= 0 ? esc(l.to.cols[l.ti].name) : '–'}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="help">No foreign keys yet.</td></tr>';
+  $('warn').innerHTML = warns.map(w => `<li${w.info ? ' class="info"' : ''}>${esc(w.w)}</li>`).join('');
+  $('wb').textContent = warns.length || '';
+  $('stat').textContent = M.tables.length ? [[M.tables.filter(t => !t.off).length, 'table'], [onLinks().length, 'foreign key'], [M.rels.filter(r => !byId(r.a)?.off).length, 'concept relationship']].concat(M.tables.some(t => t.off) ? [[M.tables.filter(t => t.off).length, 'starting point']] : []).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(' · ') : 'Empty diagram. Add a table or type the first line.';
+}
+
+/* ---------- inspector ---------- */
+const multSel = (cls, cur, e, blank) => `<select class="${cls}" data-e="${e}" aria-label="${e ? 'Count at the referenced end' : 'Count at the referencing end'}">${(blank ? [''] : []).concat(MULTS.includes(cur) || !cur ? MULTS : [cur, ...MULTS]).map(m => `<option value="${esc(m)}"${m === cur ? ' selected' : ''}>${m || '–'}</option>`).join('')}</select>`;
+function colRow(t, c, i) {
+  let fk = '';
+  if (c.fk) {
+    const a = autoTarget(t, c), known = M.tables.some(o => same(o, t) && low(o.name) === low(c.to));
+    const m = c.m || DEF;
+    fk = `<div class="fkrow"><span>Refers to</span><select class="cto" aria-label="Refers to table"><option value="">${a ? 'auto: ' + esc(a.name) : 'choose a table'}</option>${c.to && !known ? `<option selected>${esc(c.to)}</option>` : ''}${M.tables.filter(o => same(o, t)).map(o => `<option value="${esc(o.name)}"${c.to && low(c.to) === low(o.name) ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}</select>
+      <span>Ends</span><div class="mm">${multSel('cm', m[0], 0)}<span>:</span>${multSel('cm', m[1], 1)}</div></div>`;
+  }
+  return `<div class="crow" data-i="${i}"><input class="cn" value="${esc(c.name)}" aria-label="Column name" autocomplete="off">
+    <div class="ctl"><label class="chip"><input type="checkbox" class="cpk"${c.pk ? ' checked' : ''}>PK</label>
+    <label class="chip"><input type="checkbox" class="cfk"${c.fk ? ' checked' : ''}>FK</label>
+    <button class="ghost ic" data-act="up" aria-label="Move up"${i ? '' : ' disabled'}>↑</button><button class="ghost ic" data-act="down" aria-label="Move down"${i < t.cols.length - 1 ? '' : ' disabled'}>↓</button><button class="ghost ic" data-act="del" aria-label="Delete column" title="Delete column">×</button></div>${fk}</div>`;
+}
+function renderInspector() {
+  const t = byId(sel), box = $('insp');
+  if (msel.size > 1) {
+    const ts = [...msel].map(byId).filter(Boolean), allOff = ts.every(o => o.off);
+    box.innerHTML = `<h3>${ts.length} tables selected</h3><p class="help">${ts.map(o => esc(o.name) + (o.off ? ' (starting point)' : '')).join(', ')}</p>
+      <div class="row"><button data-act="dup">Duplicate</button><button class="ghost" data-act="copy">Copy</button><button class="ghost" data-act="paste"${clip ? '' : ' disabled'}>Paste</button></div>
+      <div class="row"><button class="ghost" data-act="${allOff ? 'on' : 'off'}">${allOff ? 'Enable' : 'Disable'}</button><button class="danger" data-act="delSel">Delete selected</button></div>
+      <p class="help">Duplicate places copies of the selected tables below them. The originals with the same names become a faded starting point: they show in the diagram, but not in the relational schemas or the foreign key table.</p>`;
+    return;
+  }
+  if (!t) { box.innerHTML = `<p class="help">Tap a table in the diagram to edit it here. Several: Ctrl or Shift + tap, or Ctrl + drag on the background.</p><div class="row"><button data-act="addTable">+ Table</button>${M.tables.length ? '<button class="ghost" data-act="selAll">Select all</button>' : ''}${clip ? '<button class="ghost" data-act="paste">Paste</button>' : ''}</div>`; return; }
+  const rels = M.rels.map((r, k) => ({r, k})).filter(o => o.r.a === t.id || o.r.b === t.id);
+  const others = M.tables.filter(o => o !== t && same(o, t));
+  box.innerHTML = `${t.off ? '<p class="help offn">Starting point (disabled): shown faded in the diagram, not in the relational schemas or the foreign key table.</p>' : ''}<label class="fld">Table name<input id="tName" value="${esc(t.name)}" autocomplete="off"></label>
+    <h3>Columns</h3><div>${t.cols.map((c, i) => colRow(t, c, i)).join('') || '<p class="help">No columns: the table shows as a concept box.</p>'}</div>
+    <div class="row"><button data-act="addCol">+ Column</button></div>
+    <h3>Concept relationships</h3>
+    ${rels.map(({r, k}) => `<div class="rrow" data-k="${k}">${multSel('rm', r.ma, 0, true)}<b>${esc(byId(r.a).name)}</b>–<b>${esc(byId(r.b).name)}</b>${multSel('rm', r.mb, 1, true)}<input class="rl" value="${esc(r.label)}" placeholder="name, e.g. Belongs to ->" aria-label="Relationship name"><button class="ghost ic" data-act="delRel" aria-label="Delete relationship">×</button></div>`).join('') || '<p class="help">No concept relationships. Foreign keys draw their own lines.</p>'}
+    ${others.length ? `<div class="row"><select id="rTo" aria-label="Relationship to table">${others.map(o => `<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select><button class="ghost" data-act="addRel">+ Relationship</button></div>` : ''}
+    <div class="row"><button class="ghost" data-act="${t.off ? 'on' : 'off'}">${t.off ? 'Enable' : 'Disable'}</button><button class="ghost" data-act="selAll">Select all</button><button class="danger" data-act="delTable">Delete table</button></div>`;
+}
+function showTab(edit) {
+  $('tabText').setAttribute('aria-selected', !edit); $('tabEdit').setAttribute('aria-selected', !!edit);
+  $('pText').hidden = !!edit; $('pEdit').hidden = !edit;
+}
+
+/* ---------- state, history ---------- */
+let hist = [], hi = -1, hT = 0, tT = 0;
+const snap = () => JSON.stringify({text: src.value, pos: posMem, notes: BN});
+function pushHist() {
+  const s = snap(); if (hist[hi] === s) return;
+  hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 120) hist.shift(); hi = hist.length - 1; updUndo();
+}
+const schedHist = () => { clearTimeout(hT); hT = setTimeout(pushHist, 700); };
+const updUndo = () => { $('bUndo').disabled = hi <= 0; $('bRedo').disabled = hi >= hist.length - 1; };
+function save() {
+  const keep = {}; M.tables.forEach(t => { keep[kk(t)] = {x: t.x, y: t.y}; }); posMem = keep;
+  const b = curB(); if (b) { b.text = src.value; b.pos = posMem; b.notes = BN; b.style = opt.style; b.ts = Date.now(); }
+  persist();
+}
+const curB = () => boards.find(b => b.id === cur);
+function persist() { try { localStorage.setItem('relkaava-boards', JSON.stringify(boards)); localStorage.setItem('relkaava-cur', cur); localStorage.setItem('relkaava-opt', JSON.stringify(opt)); } catch (e) {} }
+function fromText(noHist) {
+  selL = null;
+  applyParsed(parseText(src.value)); derive(); sizeAll(); renderBoard(); renderOutputs(); renderInspector(); save();
+  if (!noHist) schedHist();
+}
+function visual(keepInsp) {
+  src.value = serialize(); derive(); sizeAll(); renderBoard(); renderOutputs(); if (!keepInsp) renderInspector(); save();
+  keepInsp ? schedHist() : pushHist();
+}
+function restore(s) { const o = JSON.parse(s); posMem = o.pos || {}; BN = o.notes || []; selN = null; M.tables = []; src.value = o.text; fromText(true); updUndo(); }
+const undo = () => { if (hi > 0) { clearTimeout(hT); restore(hist[--hi]); } };
+const redo = () => { if (hi < hist.length - 1) restore(hist[++hi]); };
+
+/* ---------- actions ---------- */
+function uniqueName(base) { let i = 1; while (byName(base + i)) i++; return base + i; }
+function addTable() {
+  const A = area();
+  const t = {id: newId(), name: uniqueName('Table'), cols: [{name: 'Id', pk: true, fk: false, to: '', toCol: '', m: null}], x: 0, y: 0};
+  size(t); t.x = Math.round(((A.x + A.w / 2 - view.x) / view.k - t.w / 2) / 4) * 4; t.y = Math.round(((A.y + A.h / 3 - view.y) / view.k) / 4) * 4;
+  const clash = () => M.tables.some(o => t.x < o.x + o.w + 40 && t.x + t.w + 40 > o.x && t.y < o.y + o.h + 40 && t.y + t.h + 40 > o.y);
+  for (let k = 0, x0 = t.x, y0 = t.y; clash() && k < 200; k++) { t.x = x0 + (k % 10) * 60 - 240; t.y = y0 + Math.floor(k / 10) * 60; }
+  M.tables.push(t); sel = t.id; visual(); setPanel('left', true); showTab(true);
+  const n = $('tName'); if (n) { n.focus(); n.select(); }
+}
+function addCol(t) {
+  t.cols.push({name: uniqueColName(t), pk: false, fk: false, to: '', toCol: '', m: null});
+  visual(); setPanel('left', true); showTab(true);
+  const ins =$('insp').querySelectorAll('.cn'); const n = ins[ins.length - 1]; if (n) { n.focus(); n.select(); }
+}
+function uniqueColName(t) { let i = t.cols.length + 1; while (t.cols.some(c => low(c.name) === 'column' + i)) i++; return 'Column' + i; }
+function renameTable(t, nv) {
+  const old = t.name; if (!nv || low(nv) === low(old)) { t.name = nv || old; return; }
+  M.tables.forEach(o => { if (same(o, t)) o.cols.forEach(c => { if (c.to && low(c.to) === low(old)) c.to = nv; }); });
+  t.name = nv;
+}
+function linkDrop(s, i, tg) {
+  if (!same(s, tg)) { toast('A starting-point table and an enabled table cannot refer to each other.'); renderBoard(); return; }
+  if (i < 0) {
+    if (!M.rels.some(r => (r.a === s.id && r.b === tg.id) || (r.a === tg.id && r.b === s.id))) M.rels.push({a: s.id, b: tg.id, ma: '0..*', mb: '1', label: ''});
+  } else {
+    const c = s.cols[i];
+    if (c.pk && !c.fk) {
+      const ex = tg.cols.find(x => low(x.name) === low(c.name));
+      if (ex) { ex.fk = true; ex.to = s.name; ex.toCol = ''; } else tg.cols.push({name: c.name, pk: false, fk: true, to: s.name, toCol: '', m: null});
+      toast(`${tg.name} got foreign key ${c.name}, which refers to ${s.name}.`);
+    } else { c.fk = true; c.to = tg.name; c.toCol = ''; toast(`${s.name}.${c.name} now refers to ${tg.name}.`); }
+  }
+  visual();
+}
+let nn = 1; const noteId = () => { let id; do id = 'n' + (nn++); while (BN.some(o => o.id === id)); return id; };
+function addNote(w) {
+  if (!w) {
+    if (M.tables.length) {
+      const x0 = Math.min(...M.tables.map(t => t.x)), y0 = Math.min(...M.tables.map(t => t.y));
+      w = [x0, y0 - 80];
+      const hitN = () => BN.some(o => { const z = nsz(o); return w[0] < o.x + z.w + 20 && w[0] + 200 > o.x && w[1] < o.y + z.h + 10 && w[1] + NL > o.y; });
+      for (let k = 0; hitN() && k < 50; k++) w[1] -= 34;
+    } else { const A = area(); w = toW([A.x + A.w / 2 - 60, A.y + A.h / 3]); }
+    const A = area(), sx = view.x + w[0] * view.k, sy = view.y + w[1] * view.k;
+    if (sy < A.y + 10 || sy > A.y + A.h - 40) view.y += A.y + 40 - sy;
+    if (sx < A.x + 10 || sx > A.x + A.w - 120) view.x += A.x + 40 - sx;
+    applyView();
+  }
+  const n = {id: noteId(), x: Math.round(w[0]), y: Math.round(w[1]), t: ''};
+  BN.push(n); selN = n.id; sel = null; selL = null; renderInspector(); editNote(n);
+}
+function editNote(n) {
+  const ed = $('ned'); editN = n.id; renderBoard();
+  Object.assign(ed.style, {left: (view.x + (n.x - 4) * view.k) + 'px', top: (view.y + (n.y - 2) * view.k) + 'px', fontSize: NF * view.k + 'px', lineHeight: NL * view.k + 'px'});
+  ed.value = n.t; ed.hidden = false; sizeNed(); ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length);
+}
+function sizeNed() { const ed = $('ned'); ed.style.height = 'auto'; ed.style.height = ed.scrollHeight + 2 + 'px'; ed.style.width = 'auto'; ed.style.width = Math.max(180, ed.scrollWidth + 12) + 'px'; }
+function commitNote() {
+  const ed = $('ned'), n = BN.find(o => o.id === editN); if (!editN) return;
+  editN = null; ed.hidden = true;
+  if (n) { n.t = ed.value.replace(/\s+$/, ''); if (!n.t.trim()) { BN = BN.filter(o => o !== n); selN = null; } }
+  renderBoard(); save(); pushHist();
+}
+function delNote(id) { BN = BN.filter(o => o.id !== id); selN = null; renderBoard(); save(); pushHist(); toast('Text deleted. Undo brings it back.'); }
+const selected = () => msel.size > 1 ? [...msel].map(byId).filter(Boolean) : (byId(sel) ? [byId(sel)] : []);
+try { clip = JSON.parse(localStorage.getItem('relkaava-clip') || 'null'); } catch (e) {}
+function selectAll() {
+  msel = new Set(M.tables.map(t => t.id)); sel = M.tables[0]?.id || null; if (msel.size < 2) msel.clear();
+  renderBoard(); renderInspector(); if (!isPhone()) setPanel('left', true); showTab(true);
+}
+function copySel(quiet) {
+  const ts = selected(); if (!ts.length) return toast('Select tables first: Ctrl or Shift + tap.');
+  const ids = ts.map(t => t.id);
+  clip = {tables: ts.map(t => ({name: t.name, off: !!t.off, x: t.x, y: t.y, h: t.h, cols: JSON.parse(JSON.stringify(t.cols))})),
+    rels: M.rels.filter(r => ids.includes(r.a) && ids.includes(r.b)).map(r => ({a: ids.indexOf(r.a), b: ids.indexOf(r.b), ma: r.ma, mb: r.mb, label: r.label}))};
+  try { localStorage.setItem('relkaava-clip', JSON.stringify(clip)); } catch (e) {}
+  if (!quiet) { toast(`${ts.length} tables copied. Paste: Ctrl + V or the Paste button.`); renderInspector(); }
+}
+function offRaw(ts, off) {
+  const bad = [];
+  ts.forEach(t => {
+    if (!!t.off === off) return;
+    if (!off && M.tables.some(o => o !== t && !o.off && low(o.name) === low(t.name))) { bad.push(t.name); return; }
+    t.off = off;
+    if (off) { let n = t.name, i = 2; while (M.tables.some(o => o !== t && o.off && low(o.name) === low(n))) n = `${t.name} (${i++})`; if (n !== t.name) renameTable(t, n); }
+  });
+  M.rels = M.rels.filter(r => byId(r.a) && byId(r.b) && same(byId(r.a), byId(r.b)));
+  return bad;
+}
+function setOff(ts, off) {
+  if (!ts.length) return;
+  const bad = offRaw(ts, off); visual();
+  toast(bad.length ? `An enabled table with the same name already exists: ${bad.join(', ')}. Delete or rename it first.` : off ? `${ts.length} tables are now a starting point (faded). They don't appear in the schemas or the foreign key table.` : 'The tables are enabled again.');
+}
+function paste() {
+  if (!clip || !clip.tables?.length) return toast('Nothing copied. Select tables and press Ctrl + C.');
+  const top = Math.min(...clip.tables.map(t => t.y)), bottom = Math.max(...clip.tables.map(t => t.y + (t.h || HEAD + t.cols.length * ROW)), ...M.tables.map(t => t.y + t.h));
+  const dy = bottom + 100 - top, moved = [], names = new Set();
+  const nt = clip.tables.map(c => {
+    let name = c.name, i = 2; while (names.has(low(name))) name = `${c.name} (${i++})`; names.add(low(name));
+    const clash = M.tables.find(o => !o.off && low(o.name) === low(name)); if (clash) moved.push(clash);
+    return {id: newId(), name, off: false, cols: JSON.parse(JSON.stringify(c.cols)), x: c.x, y: c.y + dy};
+  });
+  offRaw(moved, true);
+  nt.forEach(t => { size(t); M.tables.push(t); });
+  clip.rels.forEach(r => { if (nt[r.a] && nt[r.b]) M.rels.push({a: nt[r.a].id, b: nt[r.b].id, ma: r.ma, mb: r.mb, label: r.label}); });
+  msel = new Set(nt.map(t => t.id)); sel = nt[0].id; if (msel.size < 2) msel.clear();
+  visual(); fit();
+  toast(moved.length ? `Pasted ${nt.length} tables below. The originals with the same names are now a faded starting point. Undo reverts this.` : `Pasted ${nt.length} tables.`);
+}
+function delSel() {
+  const ts = selected(), ids = new Set(ts.map(t => t.id)); if (!ts.length) return;
+  M.tables = M.tables.filter(t => !ids.has(t.id)); M.rels = M.rels.filter(r => !ids.has(r.a) && !ids.has(r.b));
+  sel = null; msel.clear(); visual(); toast(`${ts.length} tables deleted. Undo brings them back.`);
+}
+function cut(key) {
+  const idx = +key.slice(1);
+  if (key[0] === 'L') { const l = links[idx]; if (!l) return; l.col.fk = false; l.col.to = ''; l.col.toCol = ''; l.col.m = null; toast(`${l.from.name}.${l.col.name} is no longer a foreign key. Undo brings it back.`); }
+  else { const r = M.rels[idx]; if (!r) return; M.rels.splice(idx, 1); toast('Relationship deleted. Undo brings it back.'); }
+  selL = null; visual();
+}
+function pickLine(k) { selL = k; if (sel) { sel = null; renderInspector(); } renderBoard(); }
+function cycle(key) {
+  const [kind, end] = [key[0], +key.split(':')[1]], idx = +key.slice(1).split(':')[0];
+  const next = m => MULTS[(MULTS.indexOf(m) + 1) % MULTS.length];
+  if (kind === 'L') { const l = links[idx]; if (!l) return; l.col.m = [...(l.col.m || DEF)]; l.col.m[end] = next(l.col.m[end]); }
+  else { const r = M.rels[idx]; if (!r) return; if (end) r.mb = next(r.mb); else r.ma = next(r.ma); }
+  visual();
+}
+
+/* ---------- board pointer ---------- */
+const ptrs = new Map(); let act = null;
+const pt = e => { const r = svg.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const toW = p => [(p[0] - view.x) / view.k, (p[1] - view.y) / view.k];
+const hit = (w, not) => M.tables.slice().reverse().find(t => t !== not && w[0] >= t.x - 6 && w[0] <= t.x + t.w + 6 && w[1] >= t.y - 6 && w[1] <= t.y + t.h + 6);
+svg.addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
+  hidePops();
+  try { svg.setPointerCapture(e.pointerId); } catch (err) {}
+  ptrs.set(e.pointerId, pt(e));
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    act = {type: 'pinch', d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, k0: view.k, m: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], vx: view.x, vy: view.y};
+    ghost.setAttribute('d', ''); return;
+  }
+  const el = e.target, p = pt(e), w = toW(p);
+  const h = el.closest('.h'), ml = el.closest('.ml'), add = el.closest('.add'), tb = el.closest('.tb'), cu = el.closest('.cut'), ln = el.closest('.ln'), nt = el.closest('.nt');
+  if (selL && !cu && !ln && !ml) { selL = null; renderBoard(); }
+  if (selN && !nt) { selN = null; renderBoard(); }
+  if (nt) {
+    const n = BN.find(o => o.id === nt.dataset.n);
+    act = {type: 'ndrag', n, dx: w[0] - n.x, dy: w[1] - n.y, start: p, was: selN === n.id};
+    if (selN !== n.id || sel) { selN = n.id; if (sel) { sel = null; renderInspector(); } renderBoard(); }
+  } else if (cu) act = {type: 'cut', k: cu.dataset.k, start: p};
+  else if (ln) act = {type: 'line', k: ln.dataset.k, start: p};
+  else if (h) act = {type: 'link', t: byId(h.dataset.id), i: +h.dataset.i, side: +h.dataset.s || 1, start: p};
+  else if (ml) act = {type: 'mult', k: ml.dataset.k, start: p};
+  else if (add) act = {type: 'add', t: byId(add.dataset.id), start: p};
+  else if (tb) {
+    const t = byId(tb.dataset.id), mod = e.ctrlKey || e.metaKey || e.shiftKey;
+    if (mod) {
+      if (sel && !msel.size) msel.add(sel);
+      if (msel.has(t.id)) msel.delete(t.id); else msel.add(t.id);
+      sel = msel.has(t.id) ? t.id : [...msel].pop() || null;
+      if (msel.size < 2) msel.clear();
+      act = {type: 'none', start: p}; renderBoard(); renderInspector(); return;
+    }
+    const grp = msel.has(t.id) && msel.size > 1 ? [...msel].map(byId).filter(Boolean).map(o => [o, o.x - t.x, o.y - t.y]) : null;
+    act = {type: 'drag', t, grp, dx: w[0] - t.x, dy: w[1] - t.y, start: p};
+    if (!grp && msel.size) { msel.clear(); sel = t.id; renderBoard(); renderInspector(); }
+    else if (sel !== t.id) { sel = t.id; renderBoard(); if (!grp) renderInspector(); }
+  } else if (e.ctrlKey || e.metaKey || e.shiftKey) { act = {type: 'box', w0: w, start: p}; }
+  else { act = {type: 'pan', start: p, vx: view.x, vy: view.y}; svg.classList.add('grab'); }
+});
+svg.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const p = pt(e); ptrs.set(e.pointerId, p);
+  if (!act) return;
+  if (act.type === 'pinch') {
+    if (ptrs.size < 2) return;
+    const [a, b] = [...ptrs.values()], k2 = clamp(act.k0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / act.d0, 0.25, 2.5), m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    view.k = k2; view.x = m[0] - (act.m[0] - act.vx) * (k2 / act.k0); view.y = m[1] - (act.m[1] - act.vy) * (k2 / act.k0); applyView(); return;
+  }
+  if (!act.moved && Math.hypot(p[0] - act.start[0], p[1] - act.start[1]) < 5) return;
+  act.moved = true;
+  const w = toW(p);
+  if (act.type === 'ndrag') { act.n.x = Math.round(w[0] - act.dx); act.n.y = Math.round(w[1] - act.dy); renderBoard(); }
+  else if (act.type === 'drag') { act.t.x = Math.round((w[0] - act.dx) / 4) * 4; act.t.y = Math.round((w[1] - act.dy) / 4) * 4; if (act.grp) act.grp.forEach(([o, ox, oy]) => { o.x = act.t.x + ox; o.y = act.t.y + oy; }); renderBoard(); }
+  else if (act.type === 'box') { const a = act.w0; ghost.setAttribute('d', `M${a[0]},${a[1]} H${w[0]} V${w[1]} H${a[0]} Z`); }
+  else if (act.type === 'pan' || act.type === 'line') { if (act.type === 'line') { act.type = 'pan'; act.vx = view.x; act.vy = view.y; svg.classList.add('grab'); } view.x = act.vx + p[0] - act.start[0]; view.y = act.vy + p[1] - act.start[1]; applyView(); }
+  else if (act.type === 'link') {
+    const t = act.t, y = act.i < 0 ? t.y + HEAD / 2 : t.y + HEAD + act.i * ROW + ROW / 2;
+    ghost.setAttribute('d', `M${act.side < 0 ? t.x : t.x + t.w},${y} L${w}`);
+    const tg = hit(w, t); content.querySelectorAll('.tb').forEach(g => g.style.opacity = tg && g.dataset.id !== tg.id && g.dataset.id !== t.id ? .55 : 1);
+  }
+});
+function endPtr(e, cancel) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId); svg.classList.remove('grab');
+  const a = act;
+  if (!a) return;
+  if (a.type === 'pinch') { if (ptrs.size < 2) act = null; return; }
+  act = null;
+  if (cancel) { ghost.setAttribute('d', ''); renderBoard(); return; }
+  if (a.type === 'ndrag') { if (a.moved) { save(); pushHist(); } else if (a.was) editNote(a.n); }
+  else if (a.type === 'drag') { if (a.moved) { save(); pushHist(); } else { if (a.grp) { msel.clear(); renderBoard(); renderInspector(); } if (!isPhone()) setPanel('left', true); showTab(true); } }
+  else if (a.type === 'pan' && !a.moved) { if (sel || msel.size) { sel = null; msel.clear(); renderBoard(); renderInspector(); } }
+  else if (a.type === 'box') {
+    ghost.setAttribute('d', '');
+    const b = toW(pt(e)), x0 = Math.min(a.w0[0], b[0]), x1 = Math.max(a.w0[0], b[0]), y0 = Math.min(a.w0[1], b[1]), y1 = Math.max(a.w0[1], b[1]);
+    const hits = a.moved ? M.tables.filter(t => t.x < x1 && t.x + t.w > x0 && t.y < y1 && t.y + t.h > y0) : [];
+    msel = new Set(hits.map(t => t.id)); sel = hits[0]?.id || null; if (msel.size < 2) msel.clear();
+    renderBoard(); renderInspector(); if (hits.length && !isPhone()) { setPanel('left', true); showTab(true); }
+  }
+  else if (a.type === 'link') {
+    ghost.setAttribute('d', '');
+    const tg = a.moved && hit(toW(pt(e)), a.t);
+    if (tg) linkDrop(a.t, a.i, tg); else renderBoard();
+  } else if (a.type === 'mult' && !a.moved) cycle(a.k);
+  else if (a.type === 'cut' && !a.moved) cut(a.k);
+  else if (a.type === 'line' && !a.moved) pickLine(a.k);
+  else if (a.type === 'add' && !a.moved) addCol(a.t);
+}
+svg.addEventListener('pointerup', e => endPtr(e, false));
+svg.addEventListener('pointercancel', e => endPtr(e, true));
+svg.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); zoomAt(pt(e), Math.exp(-e.deltaY * 0.0015)); }, {passive: false});
+svg.addEventListener('dblclick', e => {
+  const nt = e.target.closest('.nt');
+  if (nt) { const n = BN.find(o => o.id === nt.dataset.n); if (n) editNote(n); return; }
+  if (!e.target.closest('.tb,.h,.ml,.ln,.cut,.add')) { addNote(toW(pt(e))); return; }
+  if (e.target.closest('.tb')) { setPanel('left', true); showTab(true); const n = $('tName'); if (n) { n.focus(); n.select(); } } });
+
+/* ---------- inspector events ---------- */
+const insp = $('insp');
+const curT = () => byId(sel);
+const rowI = el => +el.closest('.crow').dataset.i;
+insp.addEventListener('input', e => {
+  const t = curT(), el = e.target; if (!t) return;
+  if (el.id === 'tName') { if (el.value.trim()) { renameTable(t, el.value.trim()); visual(true); } }
+  else if (el.classList.contains('cn')) { t.cols[rowI(el)].name = el.value; visual(true); }
+  else if (el.classList.contains('rl')) { M.rels[+el.closest('.rrow').dataset.k].label = el.value.trim(); visual(true); }
+});
+insp.addEventListener('change', e => {
+  const t = curT(), el = e.target; if (!t) return;
+  if (el.id === 'tName' || el.classList.contains('cn') || el.classList.contains('rl')) { renderInspector(); pushHist(); return; }
+  if (el.classList.contains('cpk')) t.cols[rowI(el)].pk = el.checked;
+  else if (el.classList.contains('cfk')) { const c = t.cols[rowI(el)]; c.fk = el.checked; if (!c.fk) { c.to = ''; c.toCol = ''; c.m = null; } }
+  else if (el.classList.contains('cto')) { const c = t.cols[rowI(el)]; c.to = el.value; c.toCol = ''; }
+  else if (el.classList.contains('cm')) { const c = t.cols[rowI(el)]; c.m = [...(c.m || DEF)]; c.m[+el.dataset.e] = el.value; }
+  else if (el.classList.contains('rm')) { const r = M.rels[+el.closest('.rrow').dataset.k]; if (+el.dataset.e) r.mb = el.value; else r.ma = el.value; }
+  else return;
+  visual();
+});
+insp.addEventListener('click', e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const t = curT(), a = b.dataset.act;
+  if (a === 'addTable') return addTable();
+  if (a === 'selAll') return selectAll();
+  if (a === 'dup') { copySel(true); return paste(); }
+  if (a === 'copy') return copySel();
+  if (a === 'paste') return paste();
+  if (a === 'off' || a === 'on') return setOff(selected(), a === 'off');
+  if (a === 'delSel') return delSel();
+  if (!t) return;
+  if (a === 'addCol') return addCol(t);
+  if (a === 'delTable') { M.tables = M.tables.filter(o => o !== t); M.rels = M.rels.filter(r => r.a !== t.id && r.b !== t.id); sel = null; visual(); toast(`Table ${t.name} deleted. Undo brings it back.`); return; }
+  if (a === 'addRel') { const o = byId($('rTo').value); if (o) M.rels.push({a: t.id, b: o.id, ma: '0..*', mb: '1', label: ''}); return visual(); }
+  if (a === 'delRel') { M.rels.splice(+b.closest('.rrow').dataset.k, 1); return visual(); }
+  const i = rowI(b);
+  if (a === 'del') t.cols.splice(i, 1);
+  else if (a === 'up' && i > 0) t.cols.splice(i - 1, 0, t.cols.splice(i, 1)[0]);
+  else if (a === 'down' && i < t.cols.length - 1) t.cols.splice(i + 1, 0, t.cols.splice(i, 1)[0]);
+  visual();
+});
+
+/* ---------- copy ---------- */
+let tt;
+const toast = m => { $('toast').textContent = m; clearTimeout(tt); tt = setTimeout(() => { $('toast').textContent = ''; }, 3500); };
+async function copy(text, html) {
+  try {
+    if (html && window.ClipboardItem) await navigator.clipboard.write([new ClipboardItem({'text/html': new Blob([html], {type: 'text/html'}), 'text/plain': new Blob([text], {type: 'text/plain'})})]);
+    else await navigator.clipboard.writeText(text);
+    toast('Copied.');
+  } catch (e) { toast('Copying is blocked here. Select the text and copy it by hand.'); }
+}
+function exportSvg() {
+  const withN = $('xNotes').checked, LP = {ink: '#21160a', bg: '#ffffff', sel: '#1d5fb8'}, E = geom(); E.notes = withN;
+  const b = bbox(E), pad = 24;
+  const W = Math.ceil(b.w + pad * 2), H = Math.ceil(b.h + pad * 2);
+  return {W, H, str: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="${b.x - pad} ${b.y - pad} ${W} ${H}" font-family="Cabin, Gill Sans, Segoe UI, Arial, sans-serif"><rect x="${b.x - pad}" y="${b.y - pad}" width="${W}" height="${H}" fill="#fff"/>${markup(LP, withN ? {notes: true} : true)}</svg>`};
+}
+function pngBlob() {
+  const {W, H, str} = exportSvg();
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = W * 2; c.height = H * 2; const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(img, 0, 0); c.toBlob(b => b ? res(b) : rej(new Error('png')), 'image/png'); };
+    img.onerror = rej; img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(str);
+  });
+}
+async function copyImage() {
+  if (!M.tables.length) return toast('The diagram is empty.');
+  const png = pngBlob();
+  try { await navigator.clipboard.write([new ClipboardItem({'image/png': png})]); toast('Image copied. Paste into Word or Google Docs with Ctrl+V.'); }
+  catch (e) { toast('Copying the image is blocked here. Try the Excalidraw copy.'); }
+}
+function excalidraw() {
+  const S = STY[opt.style], els = []; let n = 0;
+  const seed = () => Math.floor(Math.random() * 2 ** 31);
+  const base = (type, x, y, w, h, ex) => els.push(Object.assign({id: 'e' + (n++) + '-' + seed(), type, x, y, width: w, height: h, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: seed(), version: 1, versionNonce: seed(), isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false}, ex));
+  const txt = (x, y, s, size, ex) => base('text', x, y, s.length * size * 0.55, size * 1.25, Object.assign({text: s, originalText: s, fontSize: size, fontFamily: 2, textAlign: 'left', verticalAlign: 'top', containerId: null, lineHeight: 1.25, autoResize: true}, ex));
+  const line = (pts, ex) => { const [x0, y0] = pts[0], xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); base('line', x0, y0, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Object.assign({points: pts.map(p => [p[0] - x0, p[1] - y0]), lastCommittedPoint: null, startBinding: null, endBinding: null, startArrowhead: null, endArrowhead: null}, ex)); };
+  const edgeC = S.edge === '#ffffff' ? '#000000' : S.edge;
+  geom().forEach(e => {
+    line(e.pts, {strokeColor: S.line || '#1e1e1e', strokeWidth: S.lw > 1.5 ? 2 : 1});
+    e.ends.forEach(en => { if (!en.m) return; const L = labelAt(en), w = en.m.length * 8; txt(L.anchor === 'start' ? L.x : L.x - w, L.y - 16, en.m, 16); });
+    if (e.label) txt(e.mid[0] - e.label.length * 4, e.mid[1] + 6, e.label, 14);
+  });
+  M.tables.forEach(t => {
+    const g = ['g' + seed()], cx = t.x + t.w / 2;
+    base('rectangle', t.x, t.y, t.w, HEAD, {backgroundColor: S.hdr, strokeColor: edgeC, groupIds: g});
+    txt(cx - tw(t.name, `600 17px ${FONT}`) / 2, t.y + 8, t.name, 18, {groupIds: g, strokeColor: S.hInk});
+    t.cols.forEach((c, i) => {
+      const y = t.y + HEAD + i * ROW, w = tw(c.name, `400 15px ${FONT}`);
+      base('rectangle', t.x, y, t.w, ROW, {backgroundColor: S.row[i % 2], strokeColor: edgeC, groupIds: g});
+      txt(cx - w / 2, y + 5, c.name + (c.fk ? ' (FK)' : ''), 16, {groupIds: g});
+      if (c.pk) line([[cx - w / 2, y + ROW - 5], [cx + w / 2, y + ROW - 5]], {groupIds: g});
+    });
+  });
+  return JSON.stringify({type: 'excalidraw/clipboard', elements: els, files: {}});
+}
+
+/* ---------- overlays ---------- */
+const POPS = ['pOpt', 'pHelp', 'pBrd', 'pExp'], POPBTN = {pOpt: 'tOpt', pHelp: 'tHelp', pBrd: 'tBrd', pExp: 'tExp'};
+function hidePops(except) { POPS.forEach(id => { if (id !== except) { $(id).hidden = true; $(POPBTN[id]).setAttribute('aria-pressed', false); } }); }
+function togglePop(id) { const open = $(id).hidden; hidePops(); if (open) { $(id).hidden = false; $(POPBTN[id]).setAttribute('aria-pressed', true); if (isPhone()) { opt.left = opt.bot = false; applyPanels(); } } }
+new ResizeObserver(() => { if (!isPhone() && opt.left) { const w = $('left').offsetWidth; document.documentElement.style.setProperty('--lw', w + 'px'); try { localStorage.setItem('relkaava-lw', w); } catch (e) {} } }).observe($('left'));
+try { const w0 = +localStorage.getItem('relkaava-lw'); if (w0 > 250) document.documentElement.style.setProperty('--lw', w0 + 'px'); } catch (e) {}
+function applyPanels() {
+  $('left').hidden = !opt.left; $('bot').hidden = !opt.bot;
+  document.body.classList.toggle('noleft', !opt.left);
+  $('tLeft').setAttribute('aria-pressed', !!opt.left); $('tBot').setAttribute('aria-pressed', !!opt.bot);
+}
+function setPanel(k, on) {
+  if (!!opt[k] === on) return;
+  opt[k] = on;
+  if (on && isPhone()) { opt[k === 'left' ? 'bot' : 'left'] = false; hidePops(); }
+  applyPanels(); save();
+}
+$('tLeft').addEventListener('click', () => setPanel('left', !opt.left));
+$('tBot').addEventListener('click', () => setPanel('bot', !opt.bot));
+POPS.forEach(id => $(POPBTN[id]).addEventListener('click', () => togglePop(id)));
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => hidePops()));
+const topObs = new ResizeObserver(() => document.documentElement.style.setProperty('--top', Math.round($('top').getBoundingClientRect().bottom + 10) + 'px'));
+topObs.observe($('top'));
+
+/* ---------- wiring ---------- */
+let typT;
+src.addEventListener('input', () => { clearTimeout(typT); typT = setTimeout(() => fromText(false), 200); });
+$('tabText').addEventListener('click', () => showTab(false));
+$('tabEdit').addEventListener('click', () => showTab(true));
+$('bAdd').addEventListener('click', addTable);
+$('bTxt').addEventListener('click', () => addNote());
+$('ned').addEventListener('input', sizeNed);
+$('ned').addEventListener('blur', commitNote);
+$('ned').addEventListener('keydown', e => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); e.stopPropagation(); $('ned').blur(); } });
+$('bArr').addEventListener('click', () => { autoLayout(); renderBoard(); save(); pushHist(); fit(); });
+$('bFit').addEventListener('click', fit);
+$('bIn').addEventListener('click', () => zoomAt([svg.clientWidth / 2, svg.clientHeight / 2], 1.2));
+$('bOut').addEventListener('click', () => zoomAt([svg.clientWidth / 2, svg.clientHeight / 2], 1 / 1.2));
+$('bZ').addEventListener('click', () => zoomAt([svg.clientWidth / 2, svg.clientHeight / 2], 1 / view.k));
+$('bUndo').addEventListener('click', undo);
+$('bRedo').addEventListener('click', redo);
+[['oSty', 'style'], ['oMk', 'mark'], ['oLn', 'line']].forEach(([id, k]) => $(id).addEventListener('change', e => { opt[k] = e.target.value; renderBoard(); save(); }));
+const syncOpts = () => { if (!STY[opt.style] || opt.style === 'kurssi') opt.style = 'orange'; $('oSty').value = opt.style; $('oMk').value = opt.mark; $('oLn').value = opt.line; };
+const bid = () => 'b' + Date.now().toString(36) + Math.floor(Math.random() * 1e4);
+function uniqB(base) { let n = base, i = 2; while (boards.some(b => b.name === n)) n = base + ' ' + i++; return n; }
+function newBoard(name, text, extra) { const b = Object.assign({id: bid(), name: uniqB(name), text: text || '', pos: {}, notes: [], ts: Date.now()}, extra || {}); boards.push(b); return b; }
+function openBoard(id) {
+  if (editN) commitNote();
+  cur = id; const b = curB();
+  if (b.style) { opt.style = b.style === 'kurssi' ? 'orange' : b.style; syncOpts(); }
+  posMem = b.pos || {}; BN = b.notes || []; M.tables = []; sel = selL = selN = null; msel.clear();
+  src.value = b.text || ''; hist = []; hi = -1; fromText(true); pushHist(); renderInspector(); renderBoards(); fit();
+}
+function renderBoards() {
+  const b = curB(); if (!b) return;
+  if (document.activeElement !== $('bName')) $('bName').value = b.name;
+  $('bList').innerHTML = boards.slice().sort((x, y) => y.ts - x.ts).map(o => `<li><button data-b="${o.id}" aria-current="${o.id === cur}"><span>${esc(o.name)}</span><small>${new Date(o.ts).toLocaleDateString()}</small></button></li>`).join('');
+  $('bDel').textContent = 'Delete'; delArm = false;
+}
+let delArm = false;
+$('bList').addEventListener('click', e => { const t = e.target.closest('[data-b]'); if (t && t.dataset.b !== cur) { openBoard(t.dataset.b); toast('Board opened.'); } });
+$('bName').addEventListener('input', e => { const b = curB(); b.name = e.target.value.trim() || 'Untitled'; persist(); renderBoards(); });
+$('bNew').addEventListener('click', () => { save(); openBoard(newBoard('Board ' + (boards.length + 1)).id); setPanel('left', true); showTab(false); $('bName').focus(); });
+$('bDup').addEventListener('click', () => { save(); const b = curB(); openBoard(newBoard(b.name + ' (copy)', b.text, {pos: JSON.parse(JSON.stringify(b.pos || {})), notes: JSON.parse(JSON.stringify(b.notes || []))}).id); toast('Board duplicated.'); });
+$('bDel').addEventListener('click', () => {
+  if (!delArm) { delArm = true; $('bDel').textContent = 'Confirm delete'; return; }
+  const b = curB(); boards = boards.filter(o => o !== b);
+  if (!boards.length) newBoard('Board 1');
+  openBoard(boards.slice().sort((x, y) => y.ts - x.ts)[0].id); toast(`Board ${b.name} deleted.`);
+});
+
+/* ---------- downloads ---------- */
+let dl = null;
+const fname = ext => (curB()?.name || 'diagram').replace(/[^\w\u00C0-\u024F\- ]+/g, '').trim().replace(/\s+/g, '_') + '.' + ext;
+function mdText() {
+  const b = curB(), out = [`# ${b.name}`, '', '## Relational schemas', ''];
+  relTables().forEach(t => out.push(`- ${t.name} (${t.cols.filter(c => c.name.trim()).map(c => { let h = c.name; if (c.fk) h = `*${h}*`; if (c.pk) h = `<u>${h}</u>`; return h; }).join(', ')})`));
+  out.push('', '_Primary key underlined, foreign key in italics._', '', '## Foreign key table', '', '| Referencing table | Referencing column | Referenced table | Referenced column |', '|---|---|---|---|');
+  onLinks().forEach(l => out.push(`| ${l.from.name} | ${l.col.name} | ${l.to.name} | ${l.ti >= 0 ? l.to.cols[l.ti].name : ''} |`));
+  const offT = M.tables.filter(t => t.off && t.cols.length);
+  if (offT.length) { out.push('', '## Starting point (disabled)', ''); offT.forEach(t => out.push(`- ${t.name} (${t.cols.filter(c => c.name.trim()).map(c => { let h = c.name; if (c.fk) h = `*${h}*`; if (c.pk) h = `<u>${h}</u>`; return h; }).join(', ')})`)); }
+  if (BN.length) { out.push('', '## Notes', ''); BN.forEach(n => out.push('- ' + n.t.replace(/\n/g, ' / '))); }
+  out.push('', '## Source text', '', '```', src.value, '```', '');
+  return out.join('\n');
+}
+async function download(kind) {
+  if (!dl) return;
+  save();
+  try {
+    let data;
+    if (kind === 'png') { if (!M.tables.length) return toast('The diagram is empty.'); data = await pngBlob(); }
+    else if (kind === 'svg') data = exportSvg().str;
+    else if (kind === 'md') data = mdText();
+    else data = JSON.stringify({app: 'relational-schema-drawer', v: 1, boards}, null, 1);
+    await dl.save({filename: kind === 'json' ? 'schema-backup.json' : fname(kind), data});
+    toast('Saved.');
+  } catch (e) {
+    const c = e && e.code;
+    if (c === 'declined') toast('Save cancelled.');
+    else if (c === 'rate_limited') toast('Wait a moment and try again.');
+    else if (c === 'host_unavailable') toast('This app can\'t save files. Open the page in a browser or on a computer.');
+    else toast('Saving failed here.');
+  }
+}
+document.querySelectorAll('[data-dl]').forEach(bt => bt.addEventListener('click', () => download(bt.dataset.dl)));
+function updExp() { document.querySelectorAll('[data-dl]').forEach(bt => { bt.disabled = !dl; }); $('xMsg').textContent = dl ? '' : 'Downloads don\'t work here. Use the Copy buttons at the bottom.'; }
+$('xImp').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  try {
+    const o = JSON.parse(await f.text()), list = Array.isArray(o.boards) ? o.boards : (o.text != null ? [o] : []);
+    if (!list.length) throw 0;
+    save(); let last;
+    list.forEach(x => { last = newBoard(String(x.name || 'Imported board'), String(x.text || ''), {pos: x.pos && typeof x.pos === 'object' ? x.pos : {}, notes: Array.isArray(x.notes) ? x.notes.filter(n => n && typeof n.t === 'string').map(n => ({id: String(n.id || noteId()), x: +n.x || 0, y: +n.y || 0, t: n.t})) : []}); });
+    openBoard(last.id); toast(`${list.length} boards imported.`);
+  } catch (err) { toast('Could not read the file. Choose a .json saved from this page.'); }
+});
+function loadExample(k) {
+  const e = EX[k]; if (!e) return;
+  opt.style = e.style; syncOpts();
+  const p = parseText(e.text);
+  posMem = {};
+  p.tables.forEach((t, i) => {
+    const narrow = svg.clientWidth && svg.clientWidth < 600 && p.tables.length > 2;
+    const q = e.layout === 'pairs' ? [i % 2 ? 420 : 40, 40 + Math.floor(i / 2) * 96] : !narrow && e.pos && e.pos[i];
+    if (q) posMem[low(t.name)] = {x: q[0], y: q[1]};
+  });
+  save();
+  const b = newBoard($('ex').querySelector(`option[value="${k}"]`).textContent, e.text, {pos: posMem});
+  b.style = e.style; cur = b.id; BN = []; M.tables = []; sel = selL = selN = null; src.value = e.text; hist = []; hi = -1; fromText(true); pushHist(); renderBoards(); fit();
+}
+$('ex').addEventListener('change', e => { const k = e.target.value; e.target.value = ''; if (k) { loadExample(k); toast('The example opened as a new board (Boards).'); } });
+$('clear').addEventListener('click', () => { src.value = ''; M.tables = []; BN = []; sel = selN = null; fromText(true); pushHist(); fit(); src.focus(); });
+$('cpTxt').addEventListener('click', () => copy(relTables().map(t => `${t.name} (${t.cols.map(c => attrTxt(t, c)).join(', ')})`).join('\n')));
+$('cpRich').addEventListener('click', () => copy(
+  relTables().map(t => `${t.name} (${t.cols.map(c => c.name).join(', ')})`).join('\n') + '\n\nPrimary key underlined, foreign key in italics.',
+  relTables().map(t => `<p>${esc(t.name)} (${t.cols.map(c => { let h = esc(c.name); if (c.fk) h = `<i>${h}</i>`; if (c.pk) h = `<u>${h}</u>`; return h; }).join(', ')})</p>`).join('')));
+$('cpTab').addEventListener('click', () => {
+  const head = ['Referencing table', 'Referencing column', 'Referenced table', 'Referenced column'];
+  const rows = onLinks().map(l => [l.from.name, l.col.name, l.to.name, l.ti >= 0 ? l.to.cols[l.ti].name : '']);
+  copy([head, ...rows].map(r => r.join('\t')).join('\n'),
+    `<table border="1" cellpadding="6" style="border-collapse:collapse"><tr>${head.map(h => `<th style="background:#f8b526">${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</table>`);
+});
+$('cpImg').addEventListener('click', copyImage);
+$('cpEx').addEventListener('click', () => copy(excalidraw()));
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { hidePops(); if (selL) { selL = null; renderBoard(); } return; }
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '');
+  if (typing) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && (sel || msel.size) && !String(getSelection())) { e.preventDefault(); copySel(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && clip) { e.preventDefault(); paste(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && M.tables.length) { e.preventDefault(); selectAll(); }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && msel.size > 1) delSel();
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selN) delNote(selN);
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && selL) cut(selL);
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { const t = curT(); M.tables = M.tables.filter(o => o !== t); M.rels = M.rels.filter(r => r.a !== t.id && r.b !== t.id); sel = null; visual(); toast(`Table ${t.name} deleted. Undo brings it back.`); }
+});
+const themeObs = new MutationObserver(renderBoard);
+themeObs.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', renderBoard);
+
+function start(data) {
+  let saved = null, pos0 = null, opt0 = null;
+  try { saved = localStorage.getItem('relkaava'); pos0 = JSON.parse(localStorage.getItem('relkaava-pos') || 'null'); opt0 = JSON.parse(localStorage.getItem('relkaava-opt') || 'null'); } catch (e) {}
+  if (data && data.text != null) { saved = data.text; pos0 = data.pos; }
+  if (opt0) Object.assign(opt, opt0);
+  if (isPhone() || opt.left == null) { opt.left = !isPhone(); opt.bot = !isPhone(); }
+  syncOpts(); applyPanels();
+  let bs = null, c0 = null;
+  try { bs = JSON.parse(localStorage.getItem('relkaava-boards') || 'null'); c0 = localStorage.getItem('relkaava-cur'); } catch (e) {}
+  if (Array.isArray(bs) && bs.length) {
+    boards = bs; cur = boards.some(b => b.id === c0) ? c0 : boards[0].id;
+    if (data && data.text != null) Object.assign(curB(), {text: data.text, pos: data.pos || {}, notes: data.notes || []});
+    openBoard(cur);
+  } else if (saved == null || !saved.trim()) loadExample('shop');
+  else { cur = newBoard('Board 1', saved, {pos: pos0 || {}}).id; openBoard(cur); }
+  if (window.claude?.use) window.claude.use('downloads').then(d => { dl = d; updExp(); }, () => {});
+  else dl = {save: async ({filename, data}) => {
+    const b = data instanceof Blob ? data : new Blob([data]);
+    const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(b), download: filename});
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return {status: 'saved'};
+  }};
+  updExp();
+  applyView(); requestAnimationFrame(fit);
+  if (document.fonts) document.fonts.ready.then(() => { sizeAll(); renderBoard(); fit(); });
+  window.claude?.hot?.snapshot?.(() => ({text: src.value, pos: posMem, notes: BN}));
+}
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
